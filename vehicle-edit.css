@@ -1,0 +1,44 @@
+/* 車両の「情報を直す」ダイアログ（mock/vehicle-edit.js）。入/切のつまみと押して入れるボタンは price-dialog.css の部品を使う。
+   動かすのは transform と opacity と色だけ。時間と曲線は --tz-* の変数を使う。動きを減らす設定は tezawari.css がまとめて止める。 */
+
+/* 得意先の札（請求のしかた・管理番号の要否） */
+.ve-cust { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; min-height: 22px; }
+
+/* 管理番号：欄の右に「AO- を入れる」 */
+.ve-mgmt { display: flex; align-items: center; gap: 8px; }
+.ve-mgmt .inp { flex: 1; min-width: 0; }
+.ve-prefix { flex: none; }
+.ve-prefix[hidden] { display: none; }
+.ve-mgmt-state { display: inline-flex; align-items: center; gap: 4px; margin: 6px 0 0; font-size: 12px; transition: color var(--tz-t-hover) var(--tz-ease-move); }
+.ve-mgmt-state.is-ok { color: var(--green, #15803D); font-weight: 700; }
+.ve-mgmt-state.is-warn { color: #A5520C; }
+.ve-mgmt-state.is-muted { color: var(--muted); }
+
+/* 搬出予定日：日付の欄の右にボタンを1列で並べる（置き場所の右から端まで使う） */
+.ve-grid .ve-outdate { grid-column: 2 / -1; }
+.ve-daterow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.ve-daterow > .inp { width: 180px; flex: none; }
+.ve-date-chips { margin-top: 0; }
+
+/* 出張作業を入れたら、置き場所と搬出予定日は薄くして「外れる」ことを見せる */
+.ve-yardonly { transition: opacity var(--tz-t-move) var(--tz-ease-move); }
+.ve-yardonly.is-off { opacity: .38; pointer-events: none; }
+
+/* 保存すると変わる所 */
+.ve-changes { display: grid; gap: 6px; margin-top: 14px; padding: 10px 14px; border: 1px solid #C9D9F2; border-radius: 10px; background: var(--accent-tint); }
+.ve-changes:empty { display: none; }
+.ve-chg-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent-ink); }
+.ve-chg { display: grid; grid-template-columns: 9em minmax(0, auto) 18px minmax(0, auto); align-items: baseline; justify-content: start; gap: 8px; font-size: 13px; }
+.ve-chg-k { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.ve-chg-before { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(100, 116, 139, .5); overflow-wrap: anywhere; }
+.ve-chg-arrow { color: var(--accent); }
+.ve-chg-after { overflow-wrap: anywhere; }
+
+@media (max-width: 560px) {
+  .ve-grid .ve-outdate { grid-column: 1 / -1; }
+  .ve-daterow > .inp { width: 100%; }
+  .ve-mgmt { flex-wrap: wrap; }
+  .ve-chg { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .ve-chg-arrow { display: none; }
+  .ve-chg-before::after { content: ' →'; color: var(--accent); text-decoration: none; display: inline-block; }
+}

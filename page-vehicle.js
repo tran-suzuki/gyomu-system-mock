@@ -74,7 +74,7 @@
         </div>
         <div class="vh-hero-acts">${acts.join('')}</div>
       </div>
-      <dl class="vh-facts">${facts.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd>${val}</dd></div>`).join('')}</dl>
+      <dl class="vh-facts">${facts.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd data-key="fact-${esc(k)}" data-tz-pop>${val}</dd></div>`).join('')}</dl>
       ${who ? `<div class="vh-viewer">${UI.avatar(who.id)}<span>${esc(who.name)}さんもこの車を開いています</span></div>` : ''}
     </section>`;
   }
@@ -91,67 +91,7 @@
     return out.length ? `<div class="stack vh-alerts">${out.join('')}</div>` : '';
   }
 
-  // ---- 情報を直す ----
-  function editDialog(v) {
-    const onsite = isOnsite(v);
-    const custs = YD.state.customers.map((c) => [c.id, c.name]);
-    const body = `<div class="form-grid">
-      ${UI.field('得意先', UI.select({ name: 'customerId', value: v.customerId, options: custs }))}
-      ${UI.field('管理番号', UI.input({ name: 'mgmtNo', value: v.mgmtNo }), '<span data-mgmt-hint></span>')}
-      <div class="wide">${YV.modelField(v.modelId)}</div>
-      ${v.status === 'in' ? UI.field('置き場所', `<select class="sel" name="location">${YV.locOptions(v.location, { cls: YD.cls(v), blank: '未定' })}</select>`) : ''}
-      ${v.status === 'in' ? UI.field('搬出予定日', UI.input({ name: 'outPlannedDate', type: 'date', value: v.outPlannedDate || '' }), '空にすると予定を消します。') : ''}
-      ${v.status !== 'out' ? `<div class="wide"><label class="check"><input type="checkbox" name="onsite" ${onsite ? 'checked' : ''}> 出張作業（車は預からず、出張先で作業する）</label></div>
-        <div class="wide" data-onsite ${onsite ? '' : 'hidden'}>${UI.field('出張先', UI.input({ name: 'onsitePlace', value: v.onsitePlace, placeholder: '例: 得意先の敷地内' }))}</div>` : ''}
-      <div class="wide">${UI.field('メモ', `<textarea class="inp" name="memo" rows="3">${esc(v.memo)}</textarea>`)}</div>
-    </div><div data-err></div>`;
-    UI.modal({
-      title: `情報を直す（${v.chassis}）`,
-      wide: true,
-      body,
-      actions: [
-        { label: 'やめる' },
-        {
-          label: '保存する', kind: 'primary', onClick: (close, el) => {
-            const f = UI.form(el);
-            const errs = [];
-            const cust = YD.customer(f.customerId);
-            const m = YV.readModel(f);
-            if (m.error) errs.push(m.error);
-            if (cust && cust.mgmtNo && !String(f.mgmtNo).trim()) errs.push(`${cust.name} は請求書に管理番号が必要です。管理番号を入れてください。`);
-            if (f.onsite && !String(f.onsitePlace || '').trim()) errs.push('出張先を入れてください。');
-            if (errs.length) { el.querySelector('[data-err]').innerHTML = `<div class="note note-red vh-gap">${errs.map(esc).join('<br>')}</div>`; return false; }
-            const patch = { customerId: f.customerId, modelId: YV.commitModel(m), mgmtNo: String(f.mgmtNo).trim(), memo: String(f.memo || '').trim() };
-            if (v.status === 'in') { patch.location = f.location || ''; patch.outPlannedDate = f.outPlannedDate || null; }
-            if (v.status !== 'out') {
-              if (f.onsite) {
-                Object.assign(patch, { kind: 'onsite', status: 'onsite', onsitePlace: String(f.onsitePlace).trim(), location: '', outPlannedDate: null });
-                if (!v.inDate) patch.inDate = TODAY;
-              } else if (onsite) {
-                Object.assign(patch, { kind: 'yard', status: 'in', onsitePlace: '', inDate: v.inDate || TODAY });
-              }
-            }
-            YD.updateVehicle(v.id, patch, `${v.chassis} の情報を直しました`);
-            UI.toast('車両の情報を保存しました');
-            return true;
-          },
-        },
-      ],
-      mount(el) {
-        YV.bindModelField(el);
-        const cs = el.querySelector('select[name="customerId"]');
-        const hint = el.querySelector('[data-mgmt-hint]');
-        const showHint = () => {
-          const c = YD.customer(cs.value);
-          hint.textContent = c && c.mgmtNo ? `この得意先は請求書に管理番号が必要です（例: ${c.mgmtPrefix || ''}0000）。` : 'この得意先は管理番号が無くても請求できます。';
-        };
-        cs.addEventListener('change', showHint);
-        showHint();
-        const os = el.querySelector('input[name="onsite"]');
-        if (os) os.addEventListener('change', () => { el.querySelector('[data-onsite]').hidden = !os.checked; });
-      },
-    });
-  }
+  // 「情報を直す」のダイアログは vehicle-edit.js（YVE.open）にある
 
   // ---- 検査タブ ----
   function feeInfo(v) {
@@ -353,7 +293,7 @@
       });
     },
     actions: {
-      edit() { editDialog(cur()); },
+      edit() { YVE.open(cur()); },
       arrive() { YV.arriveVehicles([cur()]); },
       move() { YV.moveVehicles([cur()]); },
       outplan() { YV.setOutPlanned([cur()]); },
