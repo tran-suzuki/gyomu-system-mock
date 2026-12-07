@@ -1,0 +1,94 @@
+/* 料金表のダイアログの部品（mock/price-dialog.js）。
+   動かすのは transform と opacity と色だけ。時間と曲線は --tz-* の変数を使う。動きを減らす設定は tezawari.css がまとめて止める。 */
+
+/* 並べ方：分類の欄は言葉のボタンが1行に収まるよう広め。金額と改定の欄は3つずつ */
+.pd-grid-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); }
+.pd-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pd-daterow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.pd-daterow .pd-chips { margin-top: 0; }
+
+/* 金額の入れ方：2枚の札。選んだ札へ枠（ink）が滑る */
+.pd-choice { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.pd-choice-ink {
+  position: absolute; left: 0; top: 0; width: calc(50% - 5px); height: 100%; z-index: 0;
+  border: 2px solid var(--accent); border-radius: 10px; background: var(--accent-tint);
+  transition: transform var(--tz-t-move) var(--tz-ease-move);
+  pointer-events: none;
+}
+.pd-choice[data-v="manual"] .pd-choice-ink { transform: translateX(calc(100% + 10px)); }
+.pd-opt {
+  position: relative; z-index: 1; display: flex; align-items: center; gap: 12px; min-height: 64px;
+  padding: 10px 14px; border: 1px solid var(--line-strong); border-radius: 10px; cursor: pointer;
+  transition: transform var(--tz-t-press) var(--tz-ease-out), border-color var(--tz-t-hover) var(--tz-ease-move);
+  touch-action: manipulation;
+}
+.pd-opt:hover { border-color: var(--accent); }
+.pd-opt:active { transform: scale(.98); }
+.pd-opt input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.pd-opt:has(input:checked) { border-color: transparent; }
+.pd-opt:has(input:focus-visible) { outline: 3px solid var(--orange); outline-offset: 2px; }
+.pd-opt-ic {
+  flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%;
+  background: var(--surface-soft); color: var(--muted);
+  transition: background-color var(--tz-t-hover) var(--tz-ease-move), color var(--tz-t-hover) var(--tz-ease-move), transform var(--tz-t-move) var(--tz-ease-spring);
+}
+.pd-opt:has(input:checked) .pd-opt-ic { background: var(--accent); color: #fff; transform: scale(1.06); }
+.pd-opt-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pd-opt-t b { font-size: 14px; }
+.pd-opt-t small { font-size: 12px; color: var(--muted); }
+.pd-opt:has(input:checked) .pd-opt-t b { color: var(--accent-ink); }
+
+/* 押すと欄に入る言葉（分類・単位・改定日） */
+.pd-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pd-chip {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 30px; padding: 3px 11px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface);
+  font: inherit; font-size: 12px; font-weight: 700; color: var(--ink-soft); cursor: pointer;
+  transition: transform var(--tz-t-press) var(--tz-ease-out), background-color var(--tz-t-hover) var(--tz-ease-move), color var(--tz-t-hover) var(--tz-ease-move), border-color var(--tz-t-hover) var(--tz-ease-move);
+  touch-action: manipulation;
+}
+.pd-chip:hover { border-color: var(--accent); color: var(--accent-ink); }
+.pd-chip:active { transform: scale(.95); }
+.pd-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pd-chip small { font-size: 11px; font-weight: 600; opacity: .8; }
+@media (hover: none) { .pd-chip { min-height: 40px; padding: 6px 14px; } }
+
+/* 金額の欄の下：税込と今との差 */
+.pd-diff { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 22px; margin-top: 2px; font-size: 12px; }
+.pd-tax { color: var(--muted); }
+.pd-tax b { color: var(--ink-soft); }
+.pd-d { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.pd-d.up { background: var(--orange-tint); color: #A5520C; }
+.pd-d.down { background: var(--teal-tint); color: var(--teal); }
+.pd-d.same { background: var(--gray-tint); color: var(--muted); }
+[data-pop] { display: inline-flex; }
+
+/* 改定の見通し */
+.pd-timeline { display: grid; gap: 6px; margin-top: 12px; padding: 10px 14px; border: 1px solid #C9D9F2; border-radius: 10px; background: var(--accent-tint); }
+.pd-timeline:empty { display: none; }
+.pd-tl-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--accent-ink); }
+.pd-tl-row { display: grid; grid-template-columns: 64px auto 18px auto auto; align-items: center; justify-content: start; gap: 8px; }
+.pd-tl-k { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.pd-tl-now { color: var(--muted); }
+.pd-tl-arrow { display: inline-grid; color: var(--accent); }
+.pd-tl-new { font-size: 16px; font-weight: 800; }
+
+/* 一覧に出す・出さない：入/切のつまみ */
+.pd-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; touch-action: manipulation; }
+.pd-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
+.pd-switch-track { position: relative; flex: none; width: 44px; height: 26px; border-radius: 13px; background: #C3CAD6; transition: background-color var(--tz-t-hover) var(--tz-ease-move); }
+.pd-switch-knob { position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .25); transition: transform var(--tz-t-move) var(--tz-ease-spring); }
+.pd-switch input:checked + .pd-switch-track { background: var(--accent); }
+.pd-switch input:checked + .pd-switch-track .pd-switch-knob { transform: translateX(18px); }
+.pd-switch input:focus-visible + .pd-switch-track { outline: 3px solid var(--orange); outline-offset: 2px; }
+.pd-switch:active .pd-switch-knob { transform: scale(.92); }
+.pd-switch:active input:checked + .pd-switch-track .pd-switch-knob { transform: translateX(18px) scale(.92); }
+
+@media (max-width: 760px) {
+  .pd-grid-top, .pd-grid-3 { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .pd-choice { grid-template-columns: 1fr; }
+  .pd-choice-ink { width: 100%; height: calc(50% - 5px); }
+  .pd-choice[data-v="manual"] .pd-choice-ink { transform: translateY(calc(100% + 10px)); }
+}

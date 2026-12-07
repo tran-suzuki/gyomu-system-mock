@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>業務システム</title>
+<link rel="icon" type="image/png" href="img/mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=Noto+Sans+JP:wght@400;500;700;800&amp;display=swap" rel="stylesheet">
+<script>
+// 画面の部品（CSS と JS）を読み込む。ファイルを直したら、下の「版の印」を1か所だけ変える。
+// 全部のファイル名の後ろに ?v=版の印 が付くので、ブラウザに古い版が残っていても新しい版が読み込まれる。
+// ファイルを足したときは、下の一覧にも足す。
+window.APP_VERSION = '20261207-1215';
+(function () {
+  var v = '?v=' + window.APP_VERSION;
+  var styles = ['style.css', 'shell.css', 'vehicles.css', 'works.css', 'money.css', 'tezawari.css', 'motion.css', 'peek.css', 'price-dialog.css'];
+  // 読み込む順番（前のファイルが作った window.* を、後ろのファイルが使う）
+  var scripts = [
+    'util.js', 'tezawari.js', 'data.js', 'db.js', 'search.js', 'export.js', 'kit.js', 'menu.js', 'shell.js',
+    'page-home.js',
+    'page-vehicles.js', 'page-vehicle.js', 'page-vehicle-work.js', 'page-intake.js', 'page-shipout.js', 'page-yard.js',
+    'page-works.js', 'page-inspect.js', 'page-tablet.js', 'price-dialog.js', 'page-masters.js', 'page-masters-more.js',
+    'page-money-pdf.js', 'page-billing.js', 'page-invoices.js', 'page-payments.js', 'page-export.js',
+    'peek.js',
+    'main.js'
+  ];
+  styles.forEach(function (href) {
+    var link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href + v;
+    document.head.appendChild(link);
+  });
+  document.addEventListener('DOMContentLoaded', function () {
+    scripts.forEach(function (src) {
+      var el = document.createElement('script');
+      el.src = src + v;
+      el.async = false;
+      el.onerror = function () { console.error('読み込めませんでした: ' + src); };
+      document.body.appendChild(el);
+    });
+  });
+}());
+</script>
+</head>
+<body>
+<div id="app"></div>
+<noscript>この画面を使うには、ブラウザの JavaScript を有効にしてください。</noscript>
+</body>
+</html>
