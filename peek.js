@@ -30,7 +30,7 @@ window.YPeek = (() => {
   function vehicleView(v) {
     const c = YD.customer(v.customerId) || {};
     const works = YD.worksOf(v.id);
-    const todo = works.filter((w) => w.status === 'todo');
+    const todo = works.filter((w) => w.status === 'todo' && !YD.attached(w));
     const unbilled = works.filter((w) => w.status === 'done' && !w.invoiceId);
     const re = YD.recheck(v.id);
     const overdue = YD.overdueOf(v.customerId);

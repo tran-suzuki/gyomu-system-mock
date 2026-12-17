@@ -3,7 +3,7 @@ window.YMENU = (() => {
   const count = {
     plannedToday: () => YD.state.vehicles.filter((v) => v.status === 'planned' && v.plannedDate <= YU.TODAY).length,
     outToday: () => YD.state.vehicles.filter((v) => v.status === 'in' && v.outPlannedDate && v.outPlannedDate <= YU.TODAY).length,
-    lateWorks: () => YD.state.works.filter((w) => w.status === 'todo' && w.dueDate && w.dueDate < YU.TODAY).length,
+    lateWorks: () => YD.state.works.filter((w) => w.status === 'todo' && w.dueDate && w.dueDate < YU.TODAY && !YD.attached(w)).length,
     recheckSoon: () => YD.recheckList().filter((x) => x.info.daysLeft <= 7).length,
     unbilledCustomers: () => new Set(YD.unbilled().map((w) => (YD.vehicle(w.vehicleId) || {}).customerId)).size,
     overdueInvoices: () => YD.state.invoices.filter((inv) => YD.invoiceStatus(inv).overdue).length,

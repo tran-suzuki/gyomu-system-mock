@@ -5,6 +5,12 @@
   const { esc, yen, fmtDate } = YU;
   const ui = { overdueOnly: false, cust: '', picked: new Set() };
 
+  // 最初の1件にチェックを付けたときだけ、まとめて入金の帯を浮かび上がらせる（同じ画面の描き直しでは入場をやり直さない）
+  const riseBulk = (had) => {
+    if (had || !ui.picked.size || !window.TZ) return;
+    TZ.enter(document.getElementById('main'), '.mn-bulk', { max: 0 });
+  };
+
   const openInvoices = () => YD.state.invoices
     .map((inv) => ({ inv, st: YD.invoiceStatus(inv) }))
     .filter((x) => x.st.status !== 'paid')
@@ -122,15 +128,17 @@
       }).sort((a, b) => b.odAmount - a.odAmount || a.oldest.localeCompare(b.oldest));
       const odCust = byCust.filter((x) => x.odCount);
 
+      // 絞り込み中の行には data-key を付けない（絞り込むたびに行が滑らないように）
+      const keyed = !ui.cust && !ui.overdueOnly;
       const rows = shown.map(({ inv, st }) => {
         const c = YD.customer(inv.customerId) || { name: '' };
-        return `<tr data-go="#/invoice/${inv.id}" class="${st.overdue ? 'danger' : ui.picked.has(inv.id) ? 'sel' : ''}">
+        return `<tr data-go="#/invoice/${inv.id}" ${keyed ? `data-key="pay-${inv.id}"` : ''} class="${st.overdue ? 'danger' : ui.picked.has(inv.id) ? 'sel' : ''}">
           <td><label class="check"><input type="checkbox" id="pp-${inv.id}" data-pick="${inv.id}" ${ui.picked.has(inv.id) ? 'checked' : ''}><span class="sr-only">No.${esc(inv.no)} を選ぶ</span></label></td>
           <td class="nowrap">${fmtDate(inv.dueDate)}<span class="small mn-block">${daysLabel(inv.dueDate)}</span></td>
           <td class="mn-pay-cust">${esc(c.name)}<span class="small muted mn-block">${esc(YMoney.typeLabel(inv.type))}</span></td>
           <td class="nowrap"><a href="#/invoice/${inv.id}">${esc(inv.no)}</a><span class="small muted mn-block">発行 ${fmtDate(inv.issueDate)}</span></td>
           <td class="num">${yen(inv.total)}</td>
-          <td class="num strong">${yen(st.balance)}${st.paid ? `<span class="small muted mn-block">入金済 ${yen(st.paid)}</span>` : ''}</td>
+          <td class="num strong"><span ${keyed ? `data-key="pay-left-${inv.id}" data-tz-pop` : ''}>${yen(st.balance)}</span>${st.paid ? `<span class="small muted mn-block">入金済 ${yen(st.paid)}</span>` : ''}</td>
           <td>${UI.invoiceBadge(inv)}</td>
           <td><button type="button" class="btn btn-ghost btn-sm" data-act="pay" data-id="${inv.id}">入金を記録</button></td>
         </tr>`;
@@ -145,15 +153,17 @@
           ${UI.btn('まとめて入金', { act: 'bulk', kind: 'primary', icon: 'yen', attrs: { disabled: pickedCust.size !== 1 } })}
         </div>` : '<p class="small muted mn-bulk-hint">同じ得意先の請求書にチェックを付けると、通帳に1回で入った金額を「まとめて入金」で古い請求書から順に割り当てられます。</p>';
 
+      // 札の数字は data-key を付けた span に入れる。描き直しで値が変わると、前の値から今の値へ回って弾む
+      const tileNum = (key, n) => `<span data-key="${key}" data-tz-pop>${YU.num(n)}</span>`;
       const recent = allPays.slice().sort((a, b) => b.p.date.localeCompare(a.p.date) || b.inv.no.localeCompare(a.inv.no) || b.i - a.i).slice(0, 12);
 
       return `
         ${UI.head({ title: '入金の消し込み', sub: '通帳で入金を確かめたら、ここで請求書に記録します。支払期限の早い順に並んでいます。' })}
         ${odCust.length ? `<div class="note note-red row mn-notes">${UI.icon('alert', 16)}<span>支払期限を過ぎた請求書がある得意先: ${odCust.map((x) => `<b>${esc(x.c.name)}</b>（${x.odCount}件・${yen(x.odAmount)}）`).join('、')}。入金を確かめてから書類（検査証明書・輸出抹消）を渡してください。</span></div>` : ''}
         <div class="tiles">
-          ${UI.tile({ label: '入金待ち', value: YU.num(open.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: 'blue', sub: `請求書 ${open.length}件` })}
-          ${UI.tile({ label: '支払期限を過ぎたもの', value: YU.num(overdue.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: overdue.length ? 'red' : 'green', sub: `${overdue.length}件・${odCust.length}社` })}
-          ${UI.tile({ label: `${Number(month.slice(5))}月に入った入金`, value: YU.num(monthPays.reduce((s, x) => s + x.p.amount, 0)), unit: '円', tone: 'green', sub: `${monthPays.length}件` })}
+          ${UI.tile({ label: '入金待ち', value: tileNum('pay-t-open', open.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: 'blue', sub: `請求書 ${open.length}件` })}
+          ${UI.tile({ label: '支払期限を過ぎたもの', value: tileNum('pay-t-late', overdue.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: overdue.length ? 'red' : 'green', sub: `${overdue.length}件・${odCust.length}社` })}
+          ${UI.tile({ label: `${Number(month.slice(5))}月に入った入金`, value: tileNum('pay-t-month', monthPays.reduce((s, x) => s + x.p.amount, 0)), unit: '円', tone: 'green', sub: `${monthPays.length}件` })}
         </div>
         <section class="card flush">
             <div class="card-head">
@@ -176,11 +186,11 @@
               sub: '押すと、その得意先の入金待ちの請求書にチェックが付きます',
               cls: 'flush',
               body: byCust.length ? `<ul class="list-plain mn-custs">${byCust.map((x) => `
-                <li class="${x.odCount ? 'mn-od' : ''}">
-                  <button type="button" class="mn-cust-btn" data-act="pickCust" data-id="${x.c.id}">
+                <li class="${x.odCount ? 'mn-od' : ''} ${ui.cust === x.c.id ? 'on' : ''}">
+                  ${ui.cust === x.c.id ? '<span class="mn-cink" data-key="pc-ink" aria-hidden="true"></span>' : ''}
+                  <button type="button" class="mn-cust-btn" data-act="pickCust" data-id="${x.c.id}" aria-pressed="${ui.cust === x.c.id}">
                     <span class="row-between"><span class="strong">${esc(x.c.name)}</span><span class="strong">${yen(x.balance)}</span></span>
-                    <span class="row-between small"><span>${YMoney.typeBadge(x.c.billing)} 請求書 ${x.count}件</span>${x.odCount ? `<span class="red strong">期限切れ ${x.odCount}件・${yen(x.odAmount)}</span>` : `<span class="muted">いちばん早い期限 ${fmtDate(x.oldest)}</span>`}</span>
-                    ${x.odCount ? '<span class="small red mn-block">入金を確かめてから書類（検査証明書・輸出抹消）を渡す</span>' : ''}
+                    <span class="row-between small"><span>${YMoney.typeMark(x.c.billing)}　請求書 ${x.count}件</span>${x.odCount ? `<span class="red strong">期限切れ ${x.odCount}件・${yen(x.odAmount)}</span>` : `<span class="muted">いちばん早い期限 ${fmtDate(x.oldest)}</span>`}</span>
                   </button>
                 </li>`).join('')}</ul>` : UI.empty('未入金の得意先はありません'),
             })}
@@ -190,20 +200,23 @@
               cls: 'flush',
               body: recent.length ? `<div class="tbl-wrap"><table class="tbl">
                 <thead><tr><th>入金日</th><th>得意先</th><th class="num">金額</th><th></th></tr></thead>
-                <tbody>${recent.map(({ inv, p, i }) => `<tr data-go="#/invoice/${inv.id}"><td class="nowrap">${fmtDate(p.date)}</td><td>${esc((YD.customer(inv.customerId) || {}).name)}<span class="small muted mn-block">No.${esc(inv.no)}${p.memo ? `・${esc(p.memo)}` : ''}</span></td><td class="num">${yen(p.amount)}</td><td class="mn-unpay"><button type="button" class="btn btn-quiet btn-sm" data-act="unpay" data-id="${inv.id}" data-idx="${i}" aria-label="${fmtDate(p.date)} の入金 ${yen(p.amount)} を取り消す">取り消す</button></td></tr>`).join('')}</tbody>
+                <tbody>${recent.map(({ inv, p, i }) => `<tr data-go="#/invoice/${inv.id}" data-mark="${YMoney.markKey(inv.id, i)}"><td class="nowrap">${fmtDate(p.date)}</td><td>${esc((YD.customer(inv.customerId) || {}).name)}<span class="small muted mn-block">No.${esc(inv.no)}${p.memo ? `・${esc(p.memo)}` : ''}</span></td><td class="num">${yen(p.amount)}</td><td class="mn-unpay"><button type="button" class="btn btn-quiet btn-sm" data-act="unpay" data-id="${inv.id}" data-idx="${i}" aria-label="${fmtDate(p.date)} の入金 ${yen(p.amount)} を取り消す">取り消す</button></td></tr>`).join('')}</tbody>
               </table></div>` : UI.empty('まだ入金の記録はありません'),
             })}
         </div>`;
     },
     mount(root) {
       const page = root.querySelector('.page');
+      YMoney.flashMarked(root);
       page.addEventListener('change', (ev) => {
         const t = ev.target;
         if (t.name === 'payCustomer') { ui.cust = t.value; App.render(); return; }
         if (t.dataset.overdue !== undefined) { ui.overdueOnly = t.checked; App.render(); return; }
         if (t.dataset.pick) {
+          const had = ui.picked.size > 0;
           if (t.checked) ui.picked.add(t.dataset.pick); else ui.picked.delete(t.dataset.pick);
           App.render();
+          riseBulk(had);
         }
       });
     },
@@ -213,10 +226,13 @@
       clear: () => { ui.picked.clear(); App.render(); },
       pickCust: (el) => {
         ui.cust = el.dataset.id;
+        const had = ui.picked.size > 0;
         ui.picked = new Set(openInvoices().filter((x) => x.inv.customerId === ui.cust).map((x) => x.inv.id));
         App.render();
+        riseBulk(had);
         const tbl = document.querySelector('.mn-pay-tbl');
-        if (tbl) tbl.closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // 動きを減らす設定では、滑らせずにすぐ移る
+        if (tbl) tbl.closest('.card').scrollIntoView({ behavior: window.TZ && TZ.reduced() ? 'auto' : 'smooth', block: 'start' });
       },
       bulk: () => {
         const invs = openInvoices().filter((x) => ui.picked.has(x.inv.id)).map((x) => x.inv);

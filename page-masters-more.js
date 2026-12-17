@@ -14,6 +14,10 @@
   }
   const inArea = (code, cnt) => [...cnt.entries()].filter(([loc]) => loc.startsWith(`${code}-`));
   const usedRows = (code, cnt) => Math.max(0, ...inArea(code, cnt).map(([loc]) => Number(loc.slice(code.length + 1)) || 0));
+  // 行の data-key：保存前に足した行は足した順の番号（記号を打ち直しても同じ行）、前からある行は記号。保存すると記号になって光る
+  let seq = 0;
+  const nextK = () => { seq += 1; return seq; };
+  const rowKey = (kind, x) => `ms-${kind}-${x.isNew ? `n${x.k}` : x.code}`;
   const inp = (id, data, value, { type = 'text', readonly = false, w = '' } = {}) => `<input id="${id}" class="inp ${w}" type="${type}" ${data} value="${esc(value)}" ${type === 'number' ? 'min="1" step="1" inputmode="numeric"' : ''} ${readonly ? 'readonly' : ''}>`;
 
   function areaRows(list, cnt) {
@@ -21,7 +25,7 @@
       const here = inArea(a.code, cnt).reduce((s, [, n]) => s + n, 0);
       const full = inArea(a.code, cnt).filter(([, n]) => n > Number(a.capacity));
       const d = (k) => `data-a="${i}" data-k="${k}"`;
-      return `<tr>
+      return `<tr data-key="${esc(rowKey('a', a))}">
         <td>${inp(`ms-a-${i}-code`, d('code'), a.code, { readonly: !a.isNew, w: 'ms-w-code' })}</td>
         <td>${inp(`ms-a-${i}-name`, d('name'), a.name, { w: 'ms-w-name' })}</td>
         <td>${inp(`ms-a-${i}-rows`, d('rows'), a.rows, { type: 'number', w: 'ms-w-num' })}</td>
@@ -37,7 +41,7 @@
     return list.map((s, i) => {
       const here = cnt.get(s.code) || 0;
       const d = (k) => `data-s="${i}" data-k="${k}"`;
-      return `<tr>
+      return `<tr data-key="${esc(rowKey('s', s))}">
         <td>${inp(`ms-s-${i}-code`, d('code'), s.code, { readonly: !s.isNew, w: 'ms-w-name' })}</td>
         <td>${inp(`ms-s-${i}-capacity`, d('capacity'), s.capacity, { type: 'number', w: 'ms-w-num' })}</td>
         <td class="num ${here > Number(s.capacity) ? 'red' : ''}">${here}台</td>
@@ -113,12 +117,12 @@
       areaAdd() {
         const c = cur();
         const code = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').find((ch) => !c.areas.some((a) => a.code === ch)) || '';
-        edit({ areas: [...c.areas, { code, name: `${code}エリア`, rows: 9, capacity: 10, note: '', isNew: true }] });
+        edit({ areas: [...c.areas, { code, name: `${code}エリア`, rows: 9, capacity: 10, note: '', isNew: true, k: nextK() }] });
         App.render();
       },
       spotAdd() {
         const c = cur();
-        edit({ spots: [...c.spots, { code: '', capacity: 2, isNew: true }] });
+        edit({ spots: [...c.spots, { code: '', capacity: 2, isNew: true, k: nextK() }] });
         App.render();
       },
       areaDel(el) { const c = cur(); edit({ areas: c.areas.filter((_, i) => i !== Number(el.dataset.i)) }); App.render(); },
@@ -130,6 +134,7 @@
         if (errs.length) {
           box.innerHTML = `<div class="note note-red ms-gap">${errs.map(esc).join('<br>')}</div>`;
           box.scrollIntoView({ block: 'nearest' });
+          if (window.TZ) TZ.shake(box.firstElementChild);
           return;
         }
         D = null;
@@ -166,6 +171,7 @@
         if (!f.team.trim()) errs.push('チームを入れてください。');
         if (name && YD.state.staff.some((x) => x.name === name && x.id !== id)) errs.push(`「${name}」はもう登録されています。`);
         if (errs.length) return errs;
+        if (id) YMS.mark(`staff:${id}`);
         YD.saveStaff({ ...(s || {}), name, team: f.team.trim(), role: f.role, color: f.color || color });
         UI.toast(`担当者「${name}」を保存しました`);
         return [];
@@ -178,11 +184,11 @@
     sub: '作業の担当や、画面右上の「操作する人」に出る人です。現場の人は現場の画面で自分を選んで使います。',
     render() {
       const works = YD.state.works;
-      const rows = YD.state.staff.map((s) => `<tr>
+      const rows = YD.state.staff.map((s) => `<tr data-key="ms-staff-${esc(s.id)}" data-mark="staff:${esc(s.id)}">
         <td>${UI.avatar(s.id, true)}</td>
         <td>${s.role === 'field' ? UI.badge('現場', 'teal') : UI.badge('事務所', 'blue')}</td>
         <td>${esc(s.team)}</td>
-        <td class="num">${works.filter((w) => w.status === 'todo' && w.assigneeId === s.id).length}件</td>
+        <td class="num">${works.filter((w) => w.status === 'todo' && w.assigneeId === s.id && !YD.attached(w)).length}件</td>
         <td class="num">${works.filter((w) => w.status === 'done' && w.doneDate === TODAY && w.assigneeId === s.id).length}件</td>
         <td>${YMS.editBtn('staffEdit', s.id)}</td>
       </tr>`).join('');
@@ -265,9 +271,12 @@
         if (c.zip && !/^\d{3}-?\d{4}$/.test(c.zip)) errs.push('郵便番号は数字7桁で入れてください（例: 123-4567）。');
         const box = root.querySelector('[data-err]');
         box.innerHTML = errs.length ? `<div class="note note-red ms-gap">${errs.map(esc).join('<br>')}</div>` : '';
-        if (errs.length) return;
+        if (errs.length) { if (window.TZ) TZ.shake(box.firstElementChild); return; }
         YD.saveCompany(c);
         UI.toast('自社の情報を保存しました。次に作る請求書から反映されます');
+        // 描き直しのあとで、請求書での見え方を一度だけ光らせる
+        const shown = document.querySelector('#main [data-preview] .ms-inv');
+        if (shown && window.TZ) TZ.flash(shown);
       },
     },
   });

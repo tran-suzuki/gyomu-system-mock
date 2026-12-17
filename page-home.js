@@ -11,7 +11,7 @@ App.page('home', {
     const outPlanned = stock.filter((v) => v.outPlannedDate && v.outPlannedDate <= TODAY).length;
     const rechecks = YD.recheckList();
     const soon = rechecks.filter((x) => x.info.daysLeft <= 7);
-    const todo = s.works.filter((w) => w.status === 'todo');
+    const todo = s.works.filter((w) => w.status === 'todo' && !YD.attached(w));
     const late = todo.filter((w) => w.dueDate && w.dueDate < TODAY);
     const todayTodo = todo.filter((w) => w.dueDate === TODAY);
     const unbilled = YD.unbilled();
@@ -21,6 +21,8 @@ App.page('home', {
     const receivable = openInv.reduce((t, x) => t + x.st.balance, 0);
     const docMismatch = stock.filter((v) => v.docChassis && v.docChassis !== v.chassis);
 
+    // 札の数字に名前（data-key）を付ける。「最初の状態に戻す」などで数字が変わると、前の値から回って弾む
+    const keyed = (html, i) => html.replace('class="tile-value" data-tz-count', `class="tile-value" data-tz-count data-key="home-tile-${i}" data-tz-pop`);
     const tiles = [
       UI.tile({ label: '置いている車', value: YU.num(stock.length), unit: '台', tone: 'blue', href: '#/vehicles?status=in', sub: `置ける台数 ${YU.num(s.areas.reduce((t, a) => t + a.rows * a.capacity, 0))}台` }),
       UI.tile({ label: '今日の搬入', value: `${arrivedToday}<small>/${arrivedToday + plannedToday}</small>`, unit: '台', tone: 'teal', href: '#/intake', sub: `あと ${plannedToday}台 入ってくる予定` }),
@@ -29,7 +31,7 @@ App.page('home', {
       UI.tile({ label: '終わっていない作業', value: todo.length, unit: '件', tone: late.length ? 'amber' : 'green', href: '#/works', sub: late.length ? `予定日を過ぎたもの ${late.length}件` : `今日の予定 ${todayTodo.length}件` }),
       UI.tile({ label: 'まだ請求していない金額', value: YU.num(unbilledSum), unit: '円', tone: 'purple', href: '#/billing', sub: `作業 ${unbilled.length}件（税抜）` }),
       UI.tile({ label: '入金待ち', value: YU.num(receivable), unit: '円', tone: overdue.length ? 'red' : 'blue', href: '#/payments', sub: overdue.length ? `支払期限を過ぎたもの ${overdue.length}件` : `請求書 ${openInv.length}件` }),
-    ].join('');
+    ].map(keyed).join('');
 
     const recheckRows = rechecks.slice(0, 6).map(({ vehicle: v, info }) => {
       const tone = info.daysLeft < 0 ? 'late' : info.daysLeft <= 7 ? 'soon' : '';
@@ -77,9 +79,9 @@ App.page('home', {
     return `
       <section class="home-hero">
         <div class="home-hero-text">
-          <h1>ホーム</h1>
+          <h1>今日の状況</h1>
           <p class="home-hero-office">${esc(YD.state.company.office)}</p>
-          <p>${YU.fmtDateLong(TODAY)}（${YU.weekday(TODAY)}）の状況です。数字を押すと一覧が開きます。</p>
+          <p>${YU.fmtDateLong(TODAY)}（${YU.weekday(TODAY)}）現在。数字の札を押すと、一覧が開きます。</p>
         </div>
       </section>
       ${alerts.length ? `<div class="stack" style="margin-bottom:16px">${alerts.join('')}</div>` : ''}
@@ -88,7 +90,7 @@ App.page('home', {
         <div class="stack">
           ${UI.card({
             title: '再検査の期限が近い車',
-            sub: '検査で不合格になった車は、最初の検査から30日以内に再検査が必要です',
+            sub: '検査で不合格になった車は、検査の種類ごとに決めた期限までに再検査が必要です',
             actions: `<a class="btn btn-sm btn-quiet" href="#/inspect">すべて見る</a>`,
             cls: 'flush',
             body: rechecks.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>車体番号</th><th>不合格の理由</th><th>期限</th><th class="num">残り</th></tr></thead><tbody>${recheckRows}</tbody></table></div>` : UI.empty('期限の来ている車はありません'),

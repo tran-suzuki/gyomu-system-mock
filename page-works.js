@@ -6,14 +6,16 @@
 //   YW.defaultAssignee(itemCode)         作業の分類に合うチームで、指示中の作業がいちばん少ない人
 //   YW.locKey(vehicle) / locText(vehicle) 歩いて回る順の並び替えキー / 置き場所の表示
 //   YW.instruct(init)                    「作業を指示する」ダイアログ。init = { chassis, itemCode, dueDate, assigneeId, note, onDone }
-//   YW.showErr(el, list)                 ダイアログの上に入力の誤りを出す
+//   YW.showErr(el, list)                 ダイアログの上に入力の誤りを出す（出したとき、誤りの文を小さく揺らす）
 window.YW = (() => {
   const { esc, yen, fmtDate, TODAY } = YU;
   const TEAM_OF_CAT = { 検査: '検査', 板金: '板金', 整備: '整備', 撮影: '撮影', 陸送: '陸送', その他: '整備' };
   // 検査で不合格になる理由と、直すときにふつう入れる作業
   const FAIL_REASONS = [['バンパーへこみ', 'BAN'], ['ドアのへこみ・キズ', 'BAN'], ['下回りのサビ', 'RPR'], ['ヘッドライト不点灯', 'PRT'], ['オイル漏れ', 'RPR'], ['フロントガラスのヒビ', 'PRT']];
   const FIX_ITEMS = ['BAN', 'RPR', 'PRT'];
-  const isInspection = (code) => code === 'EA' || code === 'REI';
+  const isInspection = (code) => YD.isInspection(code);
+  // 検査の記録に残す種類の名前（再検査・EA検査・その他の検査 など。料金表の名前と同じ）
+  const inspectionName = (code) => (code === 'REI' ? '再検査' : (YD.item(code) || {}).name || 'EA検査');
   const catOf = (w) => (YD.item(w.itemCode) || {}).cat || 'その他';
   const openCount = (staffId) => YD.state.works.filter((w) => w.status === 'todo' && w.assigneeId === staffId).length;
   const customerName = (v) => (YD.customer(v.customerId) || {}).name || '';
@@ -83,7 +85,9 @@ window.YW = (() => {
     const box = el.querySelector('[data-err]');
     if (!box) return;
     box.innerHTML = list.length ? `<div class="note note-red">${list.map(esc).join('<br>')}</div>` : '';
-    if (list.length) box.scrollIntoView({ block: 'nearest' });
+    if (!list.length) return;
+    box.scrollIntoView({ block: 'nearest' });
+    if (window.TZ) TZ.shake(box.firstElementChild); // 保存を押して誤りが見つかったときだけ、誤りの文を小さく揺らす
   }
 
   const vline = (v) => `${UI.chassis(v.chassis)} <span class="muted">${esc(YD.modelName(v))}・${esc(customerName(v))}・${esc(locText(v))}</span>`;
@@ -104,6 +108,7 @@ window.YW = (() => {
         ${UI.field('予定日', UI.input({ name: 'due', type: 'date', value: init.dueDate || TODAY }))}
         <div class="wide">${UI.field('メモ（現場の画面に出ます）', UI.input({ name: 'note', value: init.note || '', placeholder: '例: 右のドアのキズ' }))}</div>
       </div>
+      ${YWP.html()}
       <div data-info></div>`;
 
     function resolve(el) {
@@ -115,14 +120,14 @@ window.YW = (() => {
         else if (r.hits.length > 1 && picks[r.key]) { const v = YD.vehicle(picks[r.key]); if (v) chosen.push(v); }
       });
       const vehicles = [...new Map(chosen.map((v) => [v.id, v])).values()];
-      return { f, rows, vehicles, it: YD.item(f.item) };
+      return { f, rows, vehicles, it: YD.item(f.item), part: YWP.read(el) };
     }
     const unitOf = (f, it, v) => {
       if (!it) return 0;
       if (it.mode === 'table') return YD.priceFor(it.code, YD.cls(v), f.due || TODAY) ?? 0;
       return Math.round(Number(f.price || 0));
     };
-    function warningsOf(f, it, vehicles) {
+    function warningsOf(f, it, vehicles, part) {
       if (!it) return [];
       const qty = Number(f.qty || 1);
       const classes = [...new Set((vehicles.length ? vehicles : [{ modelId: '' }]).map((v) => YD.cls(v)))];
@@ -131,7 +136,7 @@ window.YW = (() => {
         const unit = it.mode === 'table' ? (YD.priceFor(it.code, c, f.due || TODAY) ?? 0) : Math.round(Number(f.price || 0));
         const res = YD.checkAmount(it.code, c, unit, qty);
         // 指示の時点では金額が決まっていないことがあるので、0円の注意は出さない
-        res.warnings.filter((w) => unit > 0 || !w.includes('0 円')).forEach((w) => out.push(classes.length > 1 ? `${YD.clsLabel(c)}: ${w}` : w));
+        res.warnings.filter((w) => unit > 0 || !w.includes('0 円')).concat(YWP.warnings(part, c)).forEach((w) => out.push(classes.length > 1 ? `${YD.clsLabel(c)}: ${w}` : w));
       });
       return [...new Set(out)];
     }
@@ -149,6 +154,8 @@ window.YW = (() => {
     }
     function update(el, { hits = true } = {}) {
       const { f, rows, vehicles, it } = resolve(el);
+      YWP.paint(el, it, { qty: Number(f.qty || 1), labor: it ? vehicles.reduce((s, v) => s + unitOf(f, it, v) * Number(f.qty || 1), 0) : 0, cars: vehicles.length });
+      const part = YWP.read(el);
       if (hits) el.querySelector('[data-hits]').innerHTML = hitsHtml(rows);
       const price = el.querySelector('[name="price"]');
       const hint = el.querySelector('[data-price-hint]');
@@ -166,19 +173,19 @@ window.YW = (() => {
       }
       const info = [];
       if (vehicles.length && it) {
-        const total = vehicles.reduce((s, v) => s + unitOf(f, it, v) * Number(f.qty || 1), 0);
-        info.push(`<div class="note note-blue">${vehicles.length}台に「${esc(it.name)}」を指示します。金額の合計 ${yen(total)}（税抜）</div>`);
+        const total = vehicles.reduce((s, v) => s + unitOf(f, it, v) * Number(f.qty || 1), 0) + (part ? (part.price * part.qty || 0) * vehicles.length : 0);
+        info.push(`<div class="note note-blue">${vehicles.length}台に「${esc(it.name)}」${part ? `と部品代（${esc(part.name)}）` : ''}を指示します。金額の合計 ${yen(total)}（税抜）</div>`);
         const dup = vehicles.filter((v) => YD.worksOf(v.id).some((w) => w.itemCode === it.code && w.status === 'todo'));
         if (dup.length) info.push(`<div class="note note-warn">同じ作業がすでに指示中の車があります: ${dup.map((v) => esc(v.chassis.slice(-5))).join('、')}</div>`);
       }
-      const warns = warningsOf(f, it, vehicles);
+      const warns = warningsOf(f, it, vehicles, part);
       if (warns.length) info.push(`<div class="note note-warn">${UI.icon('alert', 16)} ${warns.map(esc).join('<br>')}</div>`);
       el.querySelector('[data-info]').innerHTML = info.join('');
     }
 
     function save(el, close) {
-      const { f, rows, vehicles, it } = resolve(el);
-      const errs = [];
+      const { f, rows, vehicles, it, part } = resolve(el);
+      const errs = YWP.errors(part);
       if (!rows.length) errs.push('車体番号を入れてください。');
       const bad = rows.filter((r) => !r.hits.length).map((r) => r.input);
       if (bad.length) errs.push(`見つからない車体番号があります（${bad.join('、')}）。直すか消してください。`);
@@ -192,14 +199,17 @@ window.YW = (() => {
       showErr(el, errs);
       if (errs.length) return;
       const run = () => {
-        YD.batch(() => vehicles.forEach((v) => YD.addWork(v.id, {
-          itemCode: it.code, qty, unitPrice: unitOf(f, it, v), dueDate: f.due, assigneeId: f.assignee || null, note: f.note.trim(), instructedDate: TODAY,
-        })));
+        YD.batch(() => vehicles.forEach((v) => {
+          const w = YD.addWork(v.id, {
+            itemCode: it.code, qty, unitPrice: unitOf(f, it, v), dueDate: f.due, assigneeId: f.assignee || null, note: f.note.trim(), instructedDate: TODAY,
+          });
+          YWP.add(v.id, w, part);
+        }));
         close();
-        UI.toast(`${vehicles.length}台に「${it.name}」を指示しました`);
+        UI.toast(`${vehicles.length}台に「${it.name}」${part ? `と部品代（${part.name}）` : ''}を指示しました`);
         if (init.onDone) init.onDone(vehicles);
       };
-      const warns = warningsOf(f, it, vehicles);
+      const warns = warningsOf(f, it, vehicles, part);
       if (!warns.length) { run(); return; }
       UI.confirm({ title: '金額と数量を確かめてください', message: `${warns.map(esc).join('<br>')}<br><br>このまま指示しますか。`, ok: 'このまま指示する' })
         .then((yes) => { if (yes) run(); });
@@ -220,8 +230,10 @@ window.YW = (() => {
           if (t.matches('[data-pick]')) picks = { ...picks, [t.dataset.pick]: t.value };
           if (t.name === 'assignee') whoTouched = true;
           if (t.name === 'item' && !whoTouched) el.querySelector('[name="assignee"]').value = defaultAssignee(t.value);
+          if (t.name === 'item') YWP.pick(el, YD.item(t.value), Number(UI.form(el).qty || 1));
           update(el, { hits: t.name === 'chassis' });
         });
+        YWP.pick(el, YD.item(init.itemCode), 1);
         update(el);
         if (init.chassis) el.querySelector('[name="item"]').focus();
       },
@@ -229,7 +241,7 @@ window.YW = (() => {
   }
 
   return {
-    TEAM_OF_CAT, FAIL_REASONS, FIX_ITEMS, isInspection, catOf, customerName, defaultAssignee,
+    TEAM_OF_CAT, FAIL_REASONS, FIX_ITEMS, isInspection, inspectionName, catOf, customerName, defaultAssignee,
     staffSelect, itemSelect, locKey, locText, locCell, findForWork, showErr, instruct, vline,
   };
 })();
@@ -240,12 +252,18 @@ window.YW = (() => {
   const STEP = 150;
   let F = { st: 'todo', who: '', cat: '', q: '', limit: STEP, sel: new Set(), hash: '' };
   let timer = null;
-  const set = (patch) => { F = { ...F, ...patch }; App.render(); };
+  // 表の行に名前（data-key）を付けると、完了・取り消しで行が減ったとき、下の行が元の位置から詰まってくる。
+  // ただし絞り込み（タブ・担当・分類・言葉・表示件数）を変えた描き直しでは、行を滑らせない（打つたびに滑るのを防ぐ）。
+  // そのため、絞り込みを変えたときは、描き直しが済んでから名前を付ける
+  const FILTER_KEYS = ['st', 'who', 'cat', 'q', 'limit'];
+  let quiet = false;
+  let deferKeys = false;
+  const set = (patch) => { quiet = FILTER_KEYS.some((k) => k in patch); F = { ...F, ...patch }; App.render(); };
 
-  // ホームなどから #/works?st=late&who=S11 で開かれたときは、その条件にする
+  // ホームなどから #/works?st=late&who=S11 で開かれたときは、その条件にする（条件を入れ替えたら true）
   function syncQuery(params) {
     const hash = window.location.hash;
-    if (hash === F.hash) return;
+    if (hash === F.hash) return false;
     const q = params.query || {};
     const patch = { hash };
     if (q.st && STATUS.some(([k]) => k === q.st)) patch.st = q.st;
@@ -253,6 +271,7 @@ window.YW = (() => {
     if (q.cat !== undefined) patch.cat = q.cat;
     if (q.q !== undefined) patch.q = q.q;
     F = { ...F, ...patch };
+    return true;
   }
 
   const isLate = (w) => w.status === 'todo' && w.dueDate && w.dueDate < TODAY;
@@ -274,7 +293,7 @@ window.YW = (() => {
     if (!v) return false;
     const ch = YS.norm(v.chassis);
     const mg = YS.norm(v.mgmtNo || '');
-    const hay = [YW.customerName(v), YD.modelName(v), w.name, v.location, w.note].join(' ').toLowerCase();
+    const hay = [YW.customerName(v), YD.modelName(v), w.name, ...YD.attachedOf(w).map((p) => p.name), v.location, w.note].join(' ').toLowerCase();
     return words.every((t) => {
       const n = YS.norm(t);
       return (n && (ch.includes(n) || (mg && mg.includes(n)))) || hay.includes(t.toLowerCase());
@@ -290,7 +309,7 @@ window.YW = (() => {
   }
   function filtered() {
     const words = F.q.replace(/　/g, ' ').split(/\s+/).filter(Boolean);
-    const base = YD.state.works.filter((w) => matchWho(w, F.who) && (!F.cat || YW.catOf(w) === F.cat) && matchWords(w, words));
+    const base = YD.state.works.filter((w) => !YD.attached(w) && matchWho(w, F.who) && (!F.cat || YW.catOf(w) === F.cat) && matchWords(w, words));
     const counts = Object.fromEntries(STATUS.map(([k]) => [k, base.filter((w) => matchSt(w, k)).length]));
     return { counts, rows: sortRows(base.filter((w) => matchSt(w, F.st))) };
   }
@@ -312,14 +331,21 @@ window.YW = (() => {
   }
 
   function staffSummary() {
-    const todo = YD.state.works.filter((w) => w.status === 'todo');
-    const doneToday = YD.state.works.filter((w) => w.status === 'done' && w.doneDate === TODAY);
+    const todo = YD.state.works.filter((w) => w.status === 'todo' && !YD.attached(w));
+    const doneToday = YD.state.works.filter((w) => w.status === 'done' && w.doneDate === TODAY && !YD.attached(w));
     const people = YD.state.staff.filter((s) => s.role === 'field' || todo.some((w) => w.assigneeId === s.id));
-    const card = (id, name, sub, avatar, list, done) => `
-      <button type="button" class="wk-person ${F.who === id ? 'on' : ''}" data-act="who" data-who="${esc(id)}">
+    // 数字には名前（data-key）を付ける。指示・完了で変わると、前の値から回って弾む。0 の数字は薄くする
+    const card = (id, name, sub, avatar, list, done) => {
+      const num = (kind, n) => `<b data-key="wkn-${esc(id)}-${kind}" data-tz-pop${n ? '' : ' class="zero"'}>${n}</b>`;
+      const late = list.filter(isLate).length;
+      const on = F.who === id;
+      return `
+      <button type="button" class="wk-person ${on ? 'on' : ''}" data-act="who" data-who="${esc(id)}" aria-pressed="${on}">
+        ${on ? '<span class="wk-ink" data-key="wk-who-ink" aria-hidden="true"></span>' : ''}
         <span class="row">${avatar}<span><span class="strong">${esc(name)}</span><span class="small muted"> ${esc(sub)}</span></span></span>
-        <span class="wk-nums"><span>指示中 <b>${list.length}</b></span><span class="${list.some(isLate) ? 'late' : ''}">遅れ <b>${list.filter(isLate).length}</b></span><span>今日完了 <b>${done}</b></span></span>
+        <span class="wk-nums"><span>指示中 ${num('todo', list.length)}</span><span class="${late ? 'late' : ''}">遅れ ${num('late', late)}</span><span>今日完了 ${num('done', done)}</span></span>
       </button>`;
+    };
     const cells = people.map((s) => card(s.id, s.name, s.team, UI.avatar(s.id), todo.filter((w) => w.assigneeId === s.id), doneToday.filter((w) => w.assigneeId === s.id).length));
     const none = todo.filter((w) => !w.assigneeId);
     if (none.length) cells.push(card('none', '担当未定', '', '<span class="avatar wk-noone">?</span>', none, 0));
@@ -333,16 +359,23 @@ window.YW = (() => {
     const date = w.status === 'done'
       ? `<span class="small muted">完了</span> ${fmtDate(w.doneDate)}`
       : `<span class="${isLate(w) ? 'red strong' : ''}">${fmtDate(w.dueDate)}</span>`;
-    const amount = it.mode === 'manual' && !w.invoiceId
+    // 部品代が別に付いている工賃は、合計を出す。部品代がまだなら、その金額を入れるボタンにする
+    const parts = YD.attachedOf(w);
+    const noPrice = parts.find((p) => !p.amount);
+    const full = YD.fullAmount(w);
+    const amount = noPrice && !w.invoiceId
+      ? `<button type="button" class="btn btn-sm wk-need" data-act="price" data-id="${esc(noPrice.id)}">部品代を入れる</button>`
+      : parts.length ? `<span class="strong">${yen(full)}</span><div class="small muted">工賃 ${yen(w.amount)}</div>`
+      : it.mode === 'manual' && !w.invoiceId
       ? `<button type="button" class="btn btn-sm ${w.amount ? 'btn-quiet' : 'wk-need'}" data-act="price" data-id="${esc(w.id)}">${w.amount ? yen(w.amount) : '金額を入れる'}</button>`
       : yen(w.amount);
-    return `<tr data-go="#/vehicle/${esc(v.id)}" class="${on ? 'sel' : ''}">
+    return `<tr data-go="#/vehicle/${esc(v.id)}" data-wkey="wk-${esc(w.id)}" class="${on ? 'sel' : ''}">
       <td class="c"><label class="wk-ck"><input type="checkbox" data-wid="${esc(w.id)}" ${on ? 'checked' : ''} ${w.invoiceId ? 'disabled' : ''} aria-label="${esc(`${v.chassis} ${w.name} を選ぶ`)}"></label></td>
       <td class="nowrap">${date}</td>
       <td>${UI.chassis(v.chassis)}<div class="small muted">${esc(YW.customerName(v))}</div></td>
       <td class="nowrap">${esc(YD.modelName(v))}</td>
       <td class="wk-loc">${YW.locCell(v)}</td>
-      <td class="wk-work">${esc(w.name)}${w.qty > 1 ? ` <span class="muted">×${w.qty}</span>` : ''}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}</td>
+      <td class="wk-work">${esc(w.name)}${w.qty > 1 ? ` <span class="muted">×${w.qty}</span>` : ''}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}${YWP.lines(w)}</td>
       <td>${UI.avatar(w.assigneeId, true)}</td>
       <td>${UI.workStatus(w)}</td>
       <td class="num">${amount}</td>
@@ -353,7 +386,7 @@ window.YW = (() => {
     const todo = sel.filter((w) => w.status === 'todo');
     const done = sel.filter((w) => w.status === 'done' && !w.invoiceId);
     return `<div class="wk-bulk ${sel.length ? 'on' : ''}">
-      <span class="wk-bulk-text">${sel.length ? `<b>${sel.length}件</b>を選んでいます` : '左のチェックで選ぶと、まとめて担当を割り当てたり完了にしたりできます'}</span>
+      <span class="wk-bulk-text">${sel.length ? `<b data-key="wk-sel-n" data-tz-pop>${sel.length}件</b>を選んでいます` : '左のチェックで選ぶと、まとめて担当を割り当てたり完了にしたりできます'}</span>
       ${UI.btn('担当を割り当てる', { act: 'assign', icon: 'users', attrs: { disabled: !sel.length } })}
       ${UI.btn('完了にする', { act: 'done', kind: 'primary', icon: 'check', attrs: { disabled: !todo.length } })}
       ${UI.btn('未完了に戻す', { act: 'reopen', attrs: { disabled: !done.length } })}
@@ -374,7 +407,7 @@ window.YW = (() => {
             const who = UI.form(el).who || null;
             const name = who ? YD.staff(who).name : '未定';
             F = { ...F, sel: new Set() };
-            YD.batch(() => list.forEach((w, i) => YD.updateWork(w.id, { assigneeId: who }, i === list.length - 1 ? `${list.length}件の作業の担当を「${name}」にしました` : null)));
+            YD.batch(() => list.flatMap((w) => [...YD.attachedOf(w), w]).forEach((w, i, all) => YD.updateWork(w.id, { assigneeId: who }, i === all.length - 1 ? `${list.length}件の作業の担当を「${name}」にしました` : null)));
             UI.toast(`${list.length}件の担当を「${name}」にしました`);
           },
         },
@@ -388,7 +421,9 @@ window.YW = (() => {
       <option value="fail:その他">不合格（その他）</option>
     </select>`;
 
-  function completeDialog(list) {
+  function completeDialog(picked) {
+    // 金額の決まっていない部品代があれば、工賃の下に並べて金額を聞く
+    const list = picked.flatMap((w) => [w, ...YD.attachedOf(w).filter((p) => !p.amount)]);
     const lines = list.map((w) => {
       const v = YD.vehicle(w.vehicleId) || {};
       const it = YD.item(w.itemCode) || {};
@@ -400,7 +435,7 @@ window.YW = (() => {
     const hasIns = list.some((w) => YW.isInspection(w.itemCode));
     const hasPrice = list.some((w) => !YW.isInspection(w.itemCode) && (YD.item(w.itemCode) || {}).mode === 'manual' && !w.amount);
     UI.modal({
-      title: `${list.length}件を完了にする`,
+      title: `${picked.length}件を完了にする`,
       wide: true,
       body: `<div data-err></div>
         <div class="form-grid">${UI.field('完了日', UI.input({ name: 'date', type: 'date', value: TODAY, attrs: { max: TODAY } }), '請求書には完了日の順に載ります')}</div>
@@ -426,11 +461,11 @@ window.YW = (() => {
                 const p = f[`price-${w.id}`];
                 if (p !== undefined && p !== '') YD.updateWork(w.id, { unitPrice: Math.round(Number(p)) });
                 const res = f[`res-${w.id}`];
-                if (res) YD.addInspection(w.vehicleId, { date: f.date, result: res === 'pass' ? 'pass' : 'fail', reason: res === 'pass' ? '' : res.slice(5), type: w.itemCode === 'REI' ? '再検査' : 'EA検査' });
+                if (res) YD.addInspection(w.vehicleId, { date: f.date, result: res === 'pass' ? 'pass' : 'fail', reason: res === 'pass' ? '' : res.slice(5), type: YW.inspectionName(w.itemCode) });
                 YD.completeWork(w.id, { date: f.date });
               }));
               close();
-              UI.toast(`${list.length}件を完了にしました（完了日 ${fmtDate(f.date)}）`);
+              UI.toast(`${picked.length}件を完了にしました（完了日 ${fmtDate(f.date)}）`);
             };
             if (!warns.length) { run(); return false; }
             UI.confirm({ title: '金額を確かめてください', message: `${warns.map(esc).join('<br>')}<br><br>このまま完了にしますか。`, ok: 'このまま完了にする' }).then((yes) => { if (yes) run(); });
@@ -492,13 +527,15 @@ window.YW = (() => {
   App.page('works', {
     title: '作業の指示と完了',
     render(params) {
-      syncQuery(params);
+      const urlChanged = syncQuery(params);
+      deferKeys = quiet || urlChanged;
+      quiet = false;
       const { counts, rows } = filtered();
       const shown = rows.slice(0, F.limit);
       const sel = selectedIn(rows);
       const selectable = shown.filter((w) => !w.invoiceId);
       const allOn = selectable.length > 0 && selectable.every((w) => F.sel.has(w.id));
-      const total = rows.reduce((s, w) => s + w.amount, 0);
+      const total = rows.reduce((s, w) => s + YD.fullAmount(w), 0);
       const filtering = F.who || F.cat || F.q;
       const table = rows.length ? `
         <div class="tbl-wrap"><table class="tbl wk-tbl">
@@ -532,6 +569,9 @@ window.YW = (() => {
     },
     mount(root) {
       const page = root.querySelector('.page');
+      // 行の名前付け。絞り込みを変えた描き直しのときは、つなぎ合わせが済んだあとに付ける（次の完了・指示から効く）
+      const keyRows = () => page.querySelectorAll('tr[data-wkey]').forEach((tr) => tr.setAttribute('data-key', tr.dataset.wkey));
+      if (deferKeys) setTimeout(keyRows, 0); else keyRows();
       page.querySelectorAll('[data-tab-wst]').forEach((b) => b.addEventListener('click', () => set({ st: b.dataset.tabWst, limit: STEP })));
       page.addEventListener('change', (ev) => {
         const t = ev.target;
@@ -551,6 +591,7 @@ window.YW = (() => {
       page.addEventListener('input', (ev) => {
         if (ev.target.id !== 'wk-q') return;
         F = { ...F, q: ev.target.value, limit: STEP };
+        quiet = true;
         clearTimeout(timer);
         timer = setTimeout(() => App.render(), 180);
       });
@@ -593,7 +634,7 @@ window.YW = (() => {
       csv() {
         const { rows } = filtered();
         const head = ['予定日', '完了日', '車体番号', '車種', '得意先', '置き場所', '作業', '数量', '単価', '金額', '担当', '状態', 'メモ'];
-        const body = rows.map((w) => {
+        const body = rows.flatMap((w) => [w, ...YD.attachedOf(w)]).map((w) => {
           const v = YD.vehicle(w.vehicleId) || {};
           return [w.dueDate || '', w.doneDate || '', v.chassis, YD.modelName(v), YW.customerName(v), YW.locText(v), w.name, w.qty, w.unitPrice, w.amount, (YD.staff(w.assigneeId) || {}).name || '', statusText(w), w.note];
         });

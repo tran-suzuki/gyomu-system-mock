@@ -2,7 +2,7 @@
 //
 //   YPD.mode(value)                    金額の入れ方を、2枚の大きな札で選ぶ（選んだ札へ枠が滑る）
 //   YPD.chips(target, list)            押すと入力欄 target にその言葉が入るボタンの列（分類・単位）
-//   YPD.dateChips(target)              改定日によく使う日（来月1日・1月1日・4月1日）を一押しで入れる
+//   YPD.dateChips(target)              改定日によく使う日（来月1日・1か月後・1月1日・4月1日）を一押しで入れる
 //   YPD.diff(name)                     金額の欄の下に、税込の金額と「今との差」を出す場所
 //   YPD.timeline()                     改定日と新しい金額を入れると、「今 → 改定日から」の見通しを出す場所
 //   YPD.switchbox(name, checked, label) 一覧に出す・出さないの切り替え（入/切のつまみ）
@@ -30,13 +30,21 @@ window.YPD = (() => {
 
   const chips = (target, list) => `<div class="pd-chips" data-pd-target="${esc(target)}">${[...new Set(list)].map((x) => `<button type="button" class="pd-chip" data-pd-v="${esc(x)}" aria-pressed="false">${esc(x)}</button>`).join('')}</div>`;
 
+  // 今日から1か月後（月末をまたぐときは、次の月の末日）
+  function monthLater() {
+    const first = addDays(YU.monthEnd(TODAY), 1);
+    const end = YU.monthEnd(first);
+    const same = `${first.slice(0, 8)}${TODAY.slice(8)}`;
+    return same > end ? end : same;
+  }
+
   function dateChips(target) {
     const [y, m] = TODAY.split('-').map(Number);
     const ymd = (yy, mm) => `${yy}-${String(mm).padStart(2, '0')}-01`;
     const nextMonth = m === 12 ? ymd(y + 1, 1) : ymd(y, m + 1);
     const jan = ymd(y + 1, 1);
     const apr = m < 4 ? ymd(y, 4) : ymd(y + 1, 4);
-    const days = [['来月1日', nextMonth], ['1月1日', jan], ['4月1日', apr]]
+    const days = [['来月1日', nextMonth], ['1か月後', monthLater()], ['1月1日', jan], ['4月1日', apr]]
       .filter(([, d], i, all) => all.findIndex(([, x]) => x === d) === i && d > TODAY);
     return `<div class="pd-chips pd-chips-date" data-pd-target="${esc(target)}">${days.map(([label, d]) => `<button type="button" class="pd-chip" data-pd-v="${d}" aria-pressed="false">${esc(label)}<small>${fmtDate(d)}</small></button>`).join('')}</div>`;
   }
@@ -133,6 +141,7 @@ window.YPD = (() => {
           ${valid(now) ? `<span data-pop="${k}" data-pop-v="${kindOf(now, next)}">${delta(now, next)}</span>` : ''}
         </div>` : '');
       const html = `<div class="pd-tl-head">${UI.icon('clock', 16)}<span><b data-pop="from" data-pop-v="${esc(f.nextFrom)}">${fmtDate(f.nextFrom)}</b>からの作業に、新しい金額が入ります</span></div>
+        ${f.nextFrom < monthLater() ? `<p class="note note-warn pd-soon">得意先へのお知らせから改定日まで、1か月ありません（1か月後は ${fmtDate(monthLater())}）。日付を確かめてください。</p>` : ''}
         ${line('car', '乗用車', nowCar, nc)}${line('truck', 'トラック', nowTruck, nt)}`;
       swap(box, html);
       if (!was) TZ.enter(box, '.pd-tl-head, .pd-tl-row', { max: 3 });

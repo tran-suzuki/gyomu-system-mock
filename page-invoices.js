@@ -54,12 +54,12 @@
           <td class="nowrap"><a href="#/invoice/${inv.id}">${esc(inv.no)}</a></td>
           <td class="nowrap">${fmtDate(inv.issueDate)}</td>
           <td class="mn-cust">${esc(c.name)}</td>
-          <td>${YMoney.typeBadge(inv.type)}</td>
+          <td>${YMoney.typeMark(inv.type)}</td>
           <td class="num">${yen(inv.total)}</td>
           <td class="num">${st.paid ? yen(st.paid) : '<span class="muted">—</span>'}</td>
           <td class="num ${st.balance ? 'strong' : 'muted'}">${st.balance ? yen(st.balance) : '0円'}</td>
           <td class="nowrap">${fmtDate(inv.dueDate)}</td>
-          <td>${UI.invoiceBadge(inv)}</td>
+          <td>${st.status === 'paid' ? `<span class="mn-paid">${UI.icon('check', 14)}入金済</span>` : UI.invoiceBadge(inv)}</td>
         </tr>`;
       }).join('');
 
@@ -80,10 +80,10 @@
         </section>
         <section class="card flush mn-gap16">
           <div class="card-head">
-            <div><h2>${list.length}件</h2><p class="card-sub">請求金額 ${yen(totalAll)}・まだ入金されていない分 ${yen(balAll)}（税込）</p></div>
+            <div><h2><span data-key="il-n" data-tz-pop>${list.length}</span>件</h2><p class="card-sub">請求金額 <span data-key="il-total" data-tz-pop>${yen(totalAll)}</span>・まだ入金されていない分 <span data-key="il-bal" data-tz-pop>${yen(balAll)}</span>（税込）</p></div>
             <div class="card-actions">
-              ${ui.picked.size ? UI.btn('選択を外す', { act: 'clear', kind: 'quiet' }) : ''}
-              ${UI.btn(ui.picked.size ? `選んだ ${ui.picked.size}件を PDF にする` : '請求書を選ぶと PDF にできます', { act: 'pdf', kind: 'primary', icon: 'doc', attrs: { disabled: !ui.picked.size } })}
+              ${ui.picked.size ? `<span class="mn-sel-n">選んだ <span class="mn-num" data-key="il-picked" data-tz-pop>${ui.picked.size}</span>件</span>${UI.btn('選択を外す', { act: 'clear', kind: 'quiet' })}` : ''}
+              ${UI.btn(ui.picked.size ? '選んだ請求書を PDF にする' : '請求書を選ぶと PDF にできます', { act: 'pdf', kind: 'primary', icon: 'doc', attrs: { disabled: !ui.picked.size } })}
             </div>
           </div>
           <div class="card-body">
@@ -151,7 +151,7 @@
       if (works.length !== inv.workIds.length || lineSum !== inv.subtotal) {
         notes.push(`<p class="note note-warn">発行したあとに作業の内容が変わっています（明細の合計 ${yen(lineSum)}・請求書の小計 ${yen(inv.subtotal)}）。金額を直すときは、この請求書を取り消して発行し直してください。</p>`);
       }
-      const pays = inv.payments.map((p, i) => `<li class="mn-pay-line"><span>${fmtDate(p.date)}${p.memo ? `<span class="small muted mn-block">${esc(p.memo)}</span>` : ''}</span><span class="strong nowrap">${yen(p.amount)}</span><button type="button" class="btn btn-quiet btn-sm" data-act="unpay" data-idx="${i}" aria-label="${fmtDate(p.date)} の入金 ${yen(p.amount)} を取り消す">取り消す</button></li>`).join('');
+      const pays = inv.payments.map((p, i) => `<li class="mn-pay-line" data-mark="${YMoney.markKey(inv.id, i)}"><span>${fmtDate(p.date)}${p.memo ? `<span class="small muted mn-block">${esc(p.memo)}</span>` : ''}</span><span class="strong nowrap">${yen(p.amount)}</span><button type="button" class="btn btn-quiet btn-sm" data-act="unpay" data-idx="${i}" aria-label="${fmtDate(p.date)} の入金 ${yen(p.amount)} を取り消す">取り消す</button></li>`).join('');
 
       return `
         ${UI.head({
@@ -173,8 +173,8 @@
               body: `
                 <dl class="kv">
                   <dt>請求金額</dt><dd>${yen(inv.total)}</dd>
-                  <dt>入金済</dt><dd>${yen(st.paid)}</dd>
-                  <dt>残り</dt><dd class="${st.balance ? 'red' : 'green'}">${yen(st.balance)}</dd>
+                  <dt>入金済</dt><dd><span data-key="inv-paid" data-tz-pop>${yen(st.paid)}</span></dd>
+                  <dt>残り</dt><dd class="${st.balance ? 'red' : 'green'}"><span data-key="inv-left" data-tz-pop>${yen(st.balance)}</span></dd>
                   <dt>支払期限</dt><dd>${fmtDateLong(inv.dueDate)}</dd>
                 </dl>
                 ${pays ? `<h3 class="mn-h3">入金の記録</h3><ul class="list-plain">${pays}</ul>` : '<p class="muted mn-gap">まだ入金の記録はありません。</p>'}
@@ -194,8 +194,19 @@
           </aside>
         </div>`;
     },
+    mount(root) { YMoney.flashMarked(root); },
     actions: {
-      pdf: () => { const inv = YD.invoice(App.params().id); if (inv) YMoney.savePdf(inv); },
+      // 作っている間は押せなくし、終わったら元に戻す
+      pdf: async (el) => {
+        const inv = YD.invoice(App.params().id);
+        if (!inv) return;
+        const label = el.querySelector('span');
+        const text = label.textContent;
+        el.disabled = true;
+        label.textContent = 'PDF を作っています…';
+        await YMoney.savePdf(inv);
+        if (el.isConnected) { el.disabled = false; label.textContent = text; }
+      },
       print: () => window.print(),
       pay: () => { const inv = YD.invoice(App.params().id); if (inv) YMoney.paymentDialog(inv); },
       unpay: (el) => { const inv = YD.invoice(App.params().id); if (inv) YMoney.removePaymentDialog(inv, Number(el.dataset.idx)); },

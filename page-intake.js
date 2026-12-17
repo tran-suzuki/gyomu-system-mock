@@ -15,6 +15,17 @@
     if (TABS.includes(p.query.tab)) st.tab = p.query.tab;
   }
   const custName = (id) => (YD.customer(id) || {}).name || '';
+  const pendingToday = () => YD.state.vehicles.filter((v) => v.status === 'planned' && v.plannedDate && v.plannedDate <= TODAY).length;
+  // 搬入した直後：数字の札に判子を押す。今日の入荷予定が全部着いた節目だけ、紙吹雪を出す
+  async function arriveAndMark(list) {
+    const before = pendingToday();
+    const done = await YV.arriveVehicles(list);
+    if (done) {
+      YV.stampAfter('.vh-tiles .tile:nth-child(2)', '搬入');
+      if (before > 0 && pendingToday() === 0) YV.celebrate(document.querySelector('.vh-tiles .tile'));
+    }
+    return done;
+  }
   const sortPlanned = (a, b) => String(a.plannedDate).localeCompare(String(b.plannedDate)) || custName(a.customerId).localeCompare(custName(b.customerId)) || String(a.mgmtNo).localeCompare(String(b.mgmtNo));
 
   // ---- 今日の入荷予定 ----
@@ -27,7 +38,8 @@
     const arrived = s.vehicles.filter((v) => v.status === 'in' && v.inDate === TODAY).sort((a, b) => b.id.localeCompare(a.id));
     [...st.picks].forEach((id) => { const v = YD.vehicle(id); if (!v || v.status !== 'planned') st.picks.delete(id); });
     const allOn = today.length && today.every((v) => st.picks.has(v.id));
-    const row = (v, withPick) => `<tr class="${st.picks.has(v.id) ? 'sel' : ''}">
+    const rowKey = (v, withPick) => (withPick && st.filter ? '' : `data-key="plan-${esc(v.id)}"`);
+    const row = (v, withPick) => `<tr class="${st.picks.has(v.id) ? 'sel' : ''}" ${rowKey(v, withPick)}>
       ${withPick ? `<td class="c"><input type="checkbox" data-in-pick="${esc(v.id)}" ${st.picks.has(v.id) ? 'checked' : ''} aria-label="${esc(v.chassis)} を選ぶ"></td>` : ''}
       <td><a href="#/vehicle/${esc(v.id)}">${UI.chassis(v.chassis)}</a></td>
       <td class="vh-model">${esc(YD.modelName(v))}<div class="small muted">${esc(YD.maker(v))}</div></td>
@@ -46,9 +58,9 @@
       body: `
         <div class="vh-cardpad">
           <div class="vh-searchbox vh-searchbox-sm">${UI.icon('search', 18)}<input id="in-filter" class="vh-search" type="search" value="${esc(st.filter)}" placeholder="下5桁・得意先・管理番号で絞り込む" autocomplete="off" aria-label="入荷予定を絞り込む"></div>
-          <div class="vh-selbar vh-selbar-plain"><span class="strong">選んだ車 ${st.picks.size}台</span>${UI.btn('選んだ車をまとめて搬入する', { act: 'arrive-picked', kind: 'primary', icon: 'truckIn', attrs: { disabled: !st.picks.size } })}</div>
+          <div class="vh-selbar vh-selbar-plain"><span class="strong" data-key="in-selcount" data-tz-pop>選んだ車 ${st.picks.size}台</span>${UI.btn('選んだ車をまとめて搬入する', { act: 'arrive-picked', kind: 'primary', icon: 'truckIn', attrs: { disabled: !st.picks.size } })}</div>
         </div>
-        ${today.length ? `<div class="tbl-wrap"><table class="tbl">${head(true)}<tbody>${today.map((v) => row(v, true)).join('')}</tbody></table></div>`
+        ${today.length ? `<div class="tbl-wrap vh-arrive-tbl"><table class="tbl">${head(true)}<tbody>${today.map((v) => row(v, true)).join('')}</tbody></table></div>`
           : UI.empty(st.filter ? '当てはまる入荷予定はありません。予定にない車なら「予定にない車を受け付ける」から登録してください。' : '今日の入荷予定は、すべて搬入済みです。')}`,
     });
     const laterCard = UI.card({
@@ -61,7 +73,7 @@
       title: `今日搬入した車（${arrived.length}台）`,
       cls: 'flush',
       body: arrived.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>車体番号</th><th>車種</th><th>得意先</th><th>置き場所</th></tr></thead><tbody>
-        ${arrived.map((v) => `<tr data-go="#/vehicle/${esc(v.id)}"><td>${UI.chassis(v.chassis)}</td><td class="vh-model">${esc(YD.modelName(v))}</td><td class="vh-cust">${esc(custName(v.customerId))}</td>
+        ${arrived.map((v) => `<tr data-go="#/vehicle/${esc(v.id)}" data-key="arr-${esc(v.id)}"><td>${UI.chassis(v.chassis)}</td><td class="vh-model">${esc(YD.modelName(v))}</td><td class="vh-cust">${esc(custName(v.customerId))}</td>
           <td class="nowrap">${v.location ? esc(v.location) : `<span class="red">未定</span> ${UI.btn('決める', { act: 'place', kind: 'quiet', attrs: { 'data-id': v.id } })}`}</td></tr>`).join('')}
         </tbody></table></div>` : UI.empty('今日はまだ搬入していません'),
     });
@@ -109,7 +121,7 @@
     if (d.modelAuto && d.modelId === '__new') mHint = `<span class="red">型式「${esc(head)}」は登録にありません。</span>車種を選ぶか、下の欄で新しい車種を追加してください。`;
     const custs = [...s.customers].map((x) => [x.id, x.name]);
     const today = s.vehicles.filter((v) => v.source === 'manual' && !v.plannedDate && v.inDate === TODAY && (v.status === 'in' || v.status === 'onsite')).sort((a, b) => b.id.localeCompare(a.id));
-    const msg = st.walkMsg ? `<div class="note note-green row vh-gap16">${UI.icon('check', 16)}<span><b>${esc(st.walkMsg.chassis)}</b> を受け付けました（${esc(st.walkMsg.place)}）。${st.walkMsg.fixes.length ? `車体番号は決まりに合わせて直しました: ${esc(st.walkMsg.fixes.join(' / '))}` : ''}</span><a class="btn btn-sm btn-quiet" href="#/vehicle/${esc(st.walkMsg.id)}">詳細を開く</a></div>` : '';
+    const msg = st.walkMsg ? `<div class="note note-green row vh-gap16" data-key="walk-msg">${UI.icon('check', 16)}<span><b>${esc(st.walkMsg.chassis)}</b> を受け付けました（${esc(st.walkMsg.place)}）。${st.walkMsg.fixes.length ? `車体番号は決まりに合わせて直しました: ${esc(st.walkMsg.fixes.join(' / '))}` : ''}</span><a class="btn btn-sm btn-quiet" href="#/vehicle/${esc(st.walkMsg.id)}">詳細を開く</a></div>` : '';
     const err = st.walkErr ? `<div class="note note-red vh-gap">${st.walkErr.map(esc).join('<br>')}</div>` : '';
 
     const form = `<div data-walk>
@@ -125,7 +137,7 @@
         <div class="wide">${YV.modelField(d.modelId, { hint: `<span data-model-hint>${mHint}</span>`, nm: d.nm })}</div>
         <div class="wide"><label class="check"><input type="checkbox" name="onsite" id="wk-onsite" ${d.onsite ? 'checked' : ''}> 出張作業（車は預からず、出張先で作業する）</label></div>
         ${d.onsite ? UI.field('出張先', UI.input({ name: 'onsitePlace', value: d.onsitePlace, placeholder: '例: 得意先の敷地内', attrs: { id: 'wk-op' } }))
-          : UI.field('置き場所', `<select class="sel" name="location" id="wk-loc">${YV.locOptions(loc, { cls, blank: 'あとで決める' })}</select>`, cls === 'truck' ? 'トラックは奥（E・F エリア）の空きを先に出しています。' : '空きのある区画を先に出しています。')}
+          : UI.field('置き場所（ロケーション番号）', `<select class="sel" name="location" id="wk-loc">${YV.locOptions(loc, { cls, blank: 'あとで決める' })}</select>`, cls === 'truck' ? 'トラックは奥（E・F エリア）の空きを先に出しています。' : '空きのある区画を先に出しています。')}
         ${UI.field(d.onsite ? '受付日' : '搬入日', UI.input({ name: 'inDate', type: 'date', value: d.inDate, attrs: { id: 'wk-date', max: TODAY } }))}
         <div class="wide">${UI.field('メモ', UI.input({ name: 'memo', value: d.memo, placeholder: '例: 搬入伝票は紙で受け取り', attrs: { id: 'wk-memo' } }))}</div>
       </div>
@@ -137,7 +149,7 @@
       ${UI.card({
         title: `今日受け付けた予定にない車（${today.length}台）`,
         cls: 'flush',
-        body: today.length ? `<ul class="list-plain vh-cardpad">${today.map((v) => `<li class="row-between"><a href="#/vehicle/${esc(v.id)}">${UI.chassis(v.chassis)}</a><span class="small muted">${esc(YD.modelName(v))}・${esc(custName(v.customerId))}・${esc(YV.place(v))}</span></li>`).join('')}</ul>` : UI.empty('まだありません'),
+        body: today.length ? `<ul class="list-plain vh-cardpad">${today.map((v) => `<li class="row-between" data-key="walk-${esc(v.id)}"><a href="#/vehicle/${esc(v.id)}">${UI.chassis(v.chassis)}</a><span class="small muted">${esc(YD.modelName(v))}・${esc(custName(v.customerId))}・${esc(YV.place(v))}</span></li>`).join('')}</ul>` : UI.empty('まだありません'),
       })}
     </div>`;
   }
@@ -241,7 +253,7 @@
     const bulk = s.customers.filter((c) => c.bulk);
     const custOpts = [...bulk.map((c) => [c.id, `${c.name}（メールで届く）`]), ...s.customers.filter((c) => !c.bulk).map((c) => [c.id, c.name])];
     if (!st.impCustomer) st.impCustomer = (bulk[0] || s.customers[0]).id;
-    const done = st.impDone ? `<div class="note note-green row vh-gap16">${UI.icon('check', 16)}<span>${esc(st.impDone.text)}</span>${UI.btn('今日の入荷予定を見る', { act: 'to-today', kind: 'quiet' })}</div>` : '';
+    const done = st.impDone ? `<div class="note note-green row vh-gap16" data-key="imp-done">${UI.icon('check', 16)}<span>${esc(st.impDone.text)}</span>${UI.btn('今日の入荷予定を見る', { act: 'to-today', kind: 'quiet' })}</div>` : '';
     if (!st.imp) {
       const mc = mailCustomer();
       return `${done}${UI.card({
@@ -299,10 +311,10 @@
         <div class="vh-imp-row">
           ${UI.field('どの得意先のファイルか', UI.select({ value: imp.customerId, options: custOpts, attrs: { id: 'in-imp-c2' } }))}
           <div class="vh-imp-sum">
-            <span>${UI.badge(`取り込む ${will.length}台`, 'green')}</span>
-            <span>${UI.badge(`重複 ${nDup}台`, nDup ? 'red' : 'gray')}</span>
-            <span>${UI.badge(`新しい車種 ${newKeys.length}`, newKeys.length ? 'purple' : 'gray')}</span>
-            <span>${UI.badge(`管理番号なし ${nMg}台`, nMg ? 'amber' : 'gray')}</span>
+            <span data-key="imp-will" data-tz-pop>${UI.badge(`取り込む ${will.length}台`, 'green')}</span>
+            <span data-key="imp-dup" data-tz-pop>${UI.badge(`重複 ${nDup}台`, nDup ? 'red' : 'gray')}</span>
+            <span data-key="imp-newmodel" data-tz-pop>${UI.badge(`新しい車種 ${newKeys.length}`, newKeys.length ? 'purple' : 'gray')}</span>
+            <span data-key="imp-nomg" data-tz-pop>${UI.badge(`管理番号なし ${nMg}台`, nMg ? 'amber' : 'gray')}</span>
           </div>
         </div>
         ${nMg ? `<p class="note note-warn small vh-gap">${esc(cust.name)} は請求書に管理番号が必要です。管理番号のない車は、取り込んだあと車両の詳細で入れてください。</p>` : ''}
@@ -344,9 +356,9 @@
       return `
         ${UI.head({ title: '搬入・入荷予定', sub: '入荷予定の車が着いたら搬入にします。予定にない車もここで受け付けます。' })}
         <div class="tiles vh-tiles">
-          ${UI.tile({ label: '今日の入荷予定（まだ着いていない）', value: planned, unit: '台', tone: 'blue' })}
-          ${UI.tile({ label: '今日搬入した車', value: arrived, unit: '台', tone: 'teal' })}
-          ${UI.tile({ label: `${fmtDate(tomorrow)} の入荷予定`, value: nextN, unit: '台', tone: 'purple' })}
+          ${YV.tile({ label: '今日の入荷予定（まだ着いていない）', value: planned, unit: '台', tone: 'blue' }, 'in-tile-planned')}
+          ${YV.tile({ label: '今日搬入した車', value: arrived, unit: '台', tone: 'teal' }, 'in-tile-arrived')}
+          ${YV.tile({ label: `${fmtDate(tomorrow)} の入荷予定`, value: nextN, unit: '台', tone: 'purple' }, 'in-tile-next')}
         </div>
         ${UI.tabs([['today', '今日の入荷予定', planned], ['walkin', '予定にない車を受け付ける'], ['import', '入荷予定を取り込む']], st.tab, 'in')}
         ${body}`;
@@ -425,10 +437,10 @@
       }));
     },
     actions: {
-      arrive(el) { const v = YD.vehicle(el.dataset.id); if (v) YV.arriveVehicles([v]); },
+      arrive(el) { const v = YD.vehicle(el.dataset.id); if (v) arriveAndMark([v]); },
       async 'arrive-picked'() {
         const list = [...st.picks].map(YD.vehicle).filter(Boolean);
-        if (await YV.arriveVehicles(list)) st.picks.clear();
+        if (await arriveAndMark(list)) st.picks.clear();
         App.render();
       },
       place(el) { const v = YD.vehicle(el.dataset.id); if (v) YV.moveVehicles([v]); },
@@ -449,7 +461,12 @@
         if (c && c.mgmtNo && !String(f.mgmtNo).trim()) errs.push(`${c.name} は管理番号が必要です。`);
         if (d.onsite && !String(f.onsitePlace || '').trim()) errs.push('出張先を入れてください。');
         if (!f.inDate || f.inDate > TODAY) errs.push('日付は今日までの日付を入れてください。');
-        if (errs.length) { st.walkErr = errs; App.render(); return; }
+        if (errs.length) {
+          st.walkErr = errs;
+          App.render();
+          if (window.TZ) TZ.shake(root.querySelector('[data-walk] .note-red')); // 欄の近くに残る誤りの文を、小さく揺らす
+          return;
+        }
         st.walkErr = null;
         const location = d.onsite ? '' : (f.location || '');
         const v = YD.batch(() => YD.addVehicle({
@@ -493,6 +510,8 @@
           })), `${cust.name} の入荷予定 ${rows.length}台をファイルから取り込みました（${imp.fileName}）`);
         });
         UI.toast(`${rows.length}台を取り込みました`);
+        // ファイルの全件が入ったときだけ紙吹雪（重複などで一部が残ったときは出さない）
+        if (rows.length === imp.rows.length) YV.celebrate(document.querySelector('[data-key="imp-done"]'));
       },
       'to-today'() { st.tab = 'today'; st.impDone = null; App.render(); },
     },

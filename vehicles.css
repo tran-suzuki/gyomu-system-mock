@@ -11,7 +11,9 @@
 .vh-gap { margin-top: 8px; }
 .vh-gap16 { margin-top: 16px; }
 .vh-cardpad { padding: 0 16px 12px; }
-.vh-cust { min-width: 130px; }
+.vh-cust { min-width: 130px; word-break: auto-phrase; } /* 得意先の名前は、文節の切れ目で折り返す（「…トレー／ド」のように1字だけ残さない） */
+.vh-tbl th, .vh-tbl td { padding-left: 8px; padding-right: 8px; }
+.vh-tbl .vh-cust { min-width: 120px; }
 .vh-place { min-width: 64px; max-width: 200px; }
 .tbl td.vh-model { white-space: nowrap; }
 .tbl td.vh-wname { min-width: 140px; }
@@ -29,6 +31,8 @@ textarea.vh-search::placeholder { color: var(--muted); font-weight: 500; }
 .vh-searchbox-sm { min-height: 42px; border-width: 1px; border-radius: 10px; }
 .vh-searchbox-sm .vh-search { font-size: 15px; }
 .vh-hint { margin-top: 8px; line-height: 1.6; }
+.vh-hint p { margin: 0 0 2px; }
+.vh-hint b { color: var(--ink-soft); }
 .vh-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 .vh-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-weight: 700; color: var(--ink-soft); }
 .vh-chip:hover { background: var(--surface-soft); }
@@ -199,6 +203,7 @@ textarea.vh-search::placeholder { color: var(--muted); font-weight: 500; }
 .vh-cells { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; }
 .vh-cells-spots { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); }
 .vh-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: 8px; text-align: left; background: var(--vh-fill-0); color: var(--ink); }
+.vh-cell { position: relative; }
 .vh-cell:hover { border-color: var(--accent); }
 .vh-cell-code { font-size: 12px; font-weight: 800; white-space: nowrap; }
 .vh-cell-n { font-size: 17px; font-weight: 800; line-height: 1.1; }
@@ -216,10 +221,10 @@ textarea.vh-search::placeholder { color: var(--muted); font-weight: 500; }
 .vh-lv-over { background: var(--red-tint); color: var(--red); border-color: var(--red); }
 .vh-legend .vh-lv5 { border-color: var(--vh-fill-4); }
 .vh-legend .vh-lv-over { border-color: var(--red); }
-.vh-cell.on { outline: 3px solid var(--nav); outline-offset: 1px; }
-.vh-cell.hit { box-shadow: 0 0 0 3px var(--vh-hit); animation: vh-blink 1.2s ease-in-out 3; } /* tz-ok: 探した車の場所を3回だけ点滅して知らせる */
-@keyframes vh-blink { 50% { box-shadow: 0 0 0 6px rgba(232, 137, 43, .35); } }
-@media (prefers-reduced-motion: reduce) { .vh-cell.hit { animation: none; } }
+/* 選んだ区画の印は、押した区画へ滑って移る（data-key="yard-ring"。tezawari.js の TZ.morph が前の位置からつなぐ） */
+.vh-ring { position: absolute; inset: 0; border: 3px solid var(--nav); border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); pointer-events: none; }
+/* 探した車の区画：橙の枠を出しっぱなしにする。見つかった瞬間に一度だけ弾ませるのは page-yard.js（描き直すたびに点滅をやり直さない） */
+.vh-cell.hit { box-shadow: 0 0 0 3px var(--vh-hit); }
 
 /* ---- 進み具合 ---- */
 .vh-progress { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 8px; background: var(--accent-tint); color: var(--accent-ink); font-weight: 700; margin-top: 8px; }
@@ -248,3 +253,28 @@ textarea.vh-search::placeholder { color: var(--muted); font-weight: 500; }
   .vh-yard-panel .nowrap { white-space: normal; }
   .vh-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- 手ざわり（tezawari）。時間と曲線は tezawari.css の --tz-* だけを使う ---- */
+/* 押した手応え：状態の札・作業の分類・作業の札・区画 */
+.vh-chip, .vh-seg-btn, .vh-item, .vh-cell {
+  transition: transform var(--tz-t-press) var(--tz-ease-out), background-color var(--tz-t-hover) var(--tz-ease-move),
+    border-color var(--tz-t-hover) var(--tz-ease-move), color var(--tz-t-hover) var(--tz-ease-move), box-shadow var(--tz-t-hover) var(--tz-ease-move);
+  touch-action: manipulation;
+}
+@media (hover: hover) {
+  .vh-cell:hover { transform: translateY(var(--tz-lift)); box-shadow: 0 4px 12px rgba(16, 24, 40, .14); z-index: 1; }
+  .vh-cell.hit:hover { box-shadow: 0 0 0 3px var(--vh-hit), 0 4px 12px rgba(16, 24, 40, .14); }
+}
+.vh-chip:active, .vh-seg-btn:active, .vh-item:active, .vh-cell:active { transform: scale(var(--tz-press-scale)); }
+.vh-chip-n, .vh-cell-n, .vh-area-n { font-variant-numeric: tabular-nums; }
+
+/* 判子は押してから1.2秒で消える（YV.stampAfter） */
+.tz-stamp.is-out { animation: tz-fade-out var(--tz-t-dialog-out) var(--tz-ease-in) both; }
+
+/* 搬入：今日の入荷予定の「搬入」は枠だけにして、色が付くのは「まとめて搬入する」だけにする（12台並んでも青い塊にならない） */
+.vh-arrive-tbl td .btn-primary { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); }
+.vh-arrive-tbl td .btn-primary:hover:not(:disabled) { background: var(--accent); color: #fff; }
+
+/* 作業の合計：0円・0件は薄くして、動きのある合計だけが目に入るようにする */
+.vh-sums > div.is-zero b { color: var(--muted); }
+.vh-sums b[data-tz-pop] { display: inline-block; }

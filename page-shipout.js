@@ -14,6 +14,7 @@
     }
   }
   const custName = (id) => (YD.customer(id) || {}).name || '';
+  const planLeft = () => YD.state.vehicles.filter((v) => v.status === 'in' && v.outPlannedDate && v.outPlannedDate <= TODAY).length;
   const pickedList = () => [...st.picks].map(YD.vehicle).filter((v) => v && v.status === 'in');
 
   // 搬出する前に気を付けること（止めはしない）
@@ -84,14 +85,14 @@
       const trpSum = picks.filter((v) => !hasTrp(v)).reduce((t, v) => t + (YD.priceFor('TRP', YD.cls(v), st.date) || 0), 0);
       const warnN = picks.filter((v) => cautions(v, todo)).length;
 
+      const cautionBox = (v) => { const html = cautions(v, todo); return html ? `<div class="vh-notes vh-notes-under">${html}</div>` : ''; };
       const planRow = (v) => `<tr class="${st.picks.has(v.id) ? 'sel' : ''}">
         <td class="c"><input type="checkbox" data-so-pick="${esc(v.id)}" ${st.picks.has(v.id) ? 'checked' : ''} aria-label="${esc(v.chassis)} を選ぶ"></td>
-        <td><a href="#/vehicle/${esc(v.id)}">${UI.chassis(v.chassis)}</a><div class="small muted nowrap">${esc(YD.modelName(v))}・${esc(YD.clsLabel(YD.cls(v)))}</div></td>
+        <td><a href="#/vehicle/${esc(v.id)}">${UI.chassis(v.chassis)}</a><div class="small muted nowrap">${esc(YD.modelName(v))}・${esc(YD.clsLabel(YD.cls(v)))}</div>${cautionBox(v)}</td>
         <td class="vh-cust">${esc(custName(v.customerId))}</td>
         <td class="nowrap">${esc(v.location || '未定')}</td>
-        <td class="nowrap">${fmtDate(v.outPlannedDate)}${v.outPlannedDate < TODAY ? ` ${UI.badge('予定日を過ぎています', 'red')}` : ''}</td>
-        <td class="vh-notes">${cautions(v, todo)}</td></tr>`;
-      const planTable = (list) => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="c">選ぶ</th><th>車体番号・車種</th><th>得意先</th><th>置き場所</th><th>搬出予定日</th><th>気を付けること</th></tr></thead><tbody>${list.map(planRow).join('')}</tbody></table></div>`;
+        <td class="nowrap">${fmtDate(v.outPlannedDate)}${v.outPlannedDate < TODAY ? ` ${UI.badge('予定日を過ぎています', 'red')}` : ''}</td></tr>`;
+      const planTable = (list) => `<div class="tbl-wrap"><table class="tbl"><thead><tr><th class="c">選ぶ</th><th>車体番号・車種</th><th>得意先</th><th>置き場所</th><th>搬出予定日</th></tr></thead><tbody>${list.map(planRow).join('')}</tbody></table></div>`;
 
       const left = `
         ${UI.card({
@@ -114,7 +115,7 @@
           title: `今日搬出した車（${shipped.length}台）`,
           cls: 'flush',
           body: shipped.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>車体番号</th><th>車種</th><th>得意先</th><th class="num">陸送（港まで）</th></tr></thead><tbody>
-            ${shipped.map((v) => { const w = s.works.find((x) => x.vehicleId === v.id && x.itemCode === 'TRP'); return `<tr data-go="#/vehicle/${esc(v.id)}"><td>${UI.chassis(v.chassis)}</td><td class="vh-model">${esc(YD.modelName(v))}</td><td class="vh-cust">${esc(custName(v.customerId))}</td><td class="num">${w ? yen(w.amount) : '<span class="muted">入れていない</span>'}</td></tr>`; }).join('')}
+            ${shipped.map((v) => { const w = s.works.find((x) => x.vehicleId === v.id && x.itemCode === 'TRP'); return `<tr data-go="#/vehicle/${esc(v.id)}" data-key="shipped-${esc(v.id)}"><td>${UI.chassis(v.chassis)}</td><td class="vh-model">${esc(YD.modelName(v))}</td><td class="vh-cust">${esc(custName(v.customerId))}</td><td class="num">${w ? yen(w.amount) : '<span class="muted">入れていない</span>'}</td></tr>`; }).join('')}
             </tbody></table></div>` : UI.empty('今日はまだ搬出していません'),
         })}`;
 
@@ -122,7 +123,7 @@
         title: `搬出する車（${picks.length}台）`,
         cls: 'vh-shipbox',
         body: `
-          ${picks.length ? `<ul class="list-plain vh-picklist">${picks.map((v) => `<li>
+          ${picks.length ? `<ul class="list-plain vh-picklist">${picks.map((v) => `<li data-key="pick-${esc(v.id)}">
               <div class="row-between"><a href="#/vehicle/${esc(v.id)}">${UI.chassis(v.chassis)}</a>
               <button type="button" class="icon-btn" data-act="unpick" data-id="${esc(v.id)}" aria-label="${esc(v.chassis)} を外す">${UI.icon('close', 16)}</button></div>
               <div class="small muted">${esc(YD.modelName(v))}・${esc(custName(v.customerId))}・${esc(v.location || '未定')}</div>
@@ -131,9 +132,10 @@
           ${warnN ? `<p class="note note-warn small vh-gap">気を付けることがある車が ${warnN}台あります。搬出はできます。「入金を確かめる」の車は、支払期限を過ぎた請求書がある得意先です。入金を確かめてから書類を渡してください。</p>` : ''}
           <div class="vh-shipform">
             ${UI.field('搬出日', UI.input({ name: 'date', type: 'date', value: st.date, attrs: { id: 'so-date', max: TODAY } }), '今日までの日付。明日以降に出す車は「搬出予定日を入れる」を使います。')}
+            <div class="vh-gap">${UI.field('船積日（決まっていれば）', UI.input({ name: 'shipDate', type: 'date', value: st.shipDate || '', attrs: { id: 'so-ship', min: st.date } }), '船積日で締める得意先の請求に使います。あとからでも入れられます。')}</div>
             <label class="check vh-gap"><input type="checkbox" id="so-trp" ${st.transport ? 'checked' : ''}> 陸送（港まで）を作業に入れる</label>
             <div class="small muted vh-trp">${esc(trp.text)}${trp.next ? `<div class="vh-trp-next">${esc(trp.next)}</div>` : ''}</div>
-            ${st.transport && picks.length ? `<div class="vh-trp-sum">陸送 ${trpCount}台 合計 <b>${yen(trpSum)}</b>（税抜）${picks.length - trpCount ? `<div class="small muted">すでに陸送が入っている ${picks.length - trpCount}台には足しません</div>` : ''}</div>` : ''}
+            ${st.transport && picks.length ? `<div class="vh-trp-sum">陸送 ${trpCount}台 合計 <b data-key="so-trp-sum" data-tz-pop>${yen(trpSum)}</b>（税抜）${picks.length - trpCount ? `<div class="small muted">すでに陸送が入っている ${picks.length - trpCount}台には足しません</div>` : ''}</div>` : ''}
           </div>
           <div class="vh-shipacts">
             ${UI.btn(`${picks.length}台を搬出する`, { act: 'ship', kind: 'primary', icon: 'shipOut', attrs: { disabled: !picks.length } })}
@@ -145,9 +147,9 @@
       return `
         ${UI.head({ title: '搬出', sub: '港へ出す車を選んで、搬出日を入れます。陸送（港まで）の料金は料金表から自動で入ります。' })}
         <div class="tiles vh-tiles">
-          ${UI.tile({ label: '今日の搬出予定（まだ出していない）', value: planToday.length, unit: '台', tone: 'blue' })}
-          ${UI.tile({ label: `${fmtDate(d1)} の搬出予定`, value: planNext.length, unit: '台', tone: 'purple' })}
-          ${UI.tile({ label: '今日搬出した車', value: shipped.length, unit: '台', tone: 'teal' })}
+          ${YV.tile({ label: '今日の搬出予定（まだ出していない）', value: planToday.length, unit: '台', tone: 'blue' }, 'so-tile-today')}
+          ${YV.tile({ label: `${fmtDate(d1)} の搬出予定`, value: planNext.length, unit: '台', tone: 'purple' }, 'so-tile-next')}
+          ${YV.tile({ label: '今日搬出した車', value: shipped.length, unit: '台', tone: 'teal' }, 'so-tile-done')}
         </div>
         <div class="vh-ship">
           <div class="stack">${left}</div>
@@ -164,6 +166,8 @@
       root.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { st.picks.add(b.dataset.add); App.render(); }));
       const date = root.querySelector('#so-date');
       if (date) date.addEventListener('change', () => { st.date = date.value || TODAY; App.render(); });
+      const ship = root.querySelector('#so-ship');
+      if (ship) ship.addEventListener('change', () => { st.shipDate = ship.value; });
       const trp = root.querySelector('#so-trp');
       if (trp) trp.addEventListener('change', () => { st.transport = trp.checked; App.render(); });
     },
@@ -183,6 +187,7 @@
         const picks = pickedList();
         if (!picks.length) return;
         if (!st.date || st.date > TODAY) { UI.toast('搬出日は今日までの日付にしてください。明日以降は「搬出予定日を入れる」を使います', 'warn'); return; }
+        if (st.shipDate && st.shipDate < st.date) { UI.toast('船積日は、搬出日かそれより後の日付にしてください', 'warn'); return; }
         const todo = YV.todoCounts();
         const warn = picks.filter((v) => cautions(v, todo)).length;
         const ok = await UI.confirm({
@@ -191,9 +196,14 @@
           ok: '搬出する',
         });
         if (!ok) return;
-        YD.shipOut(picks.map((v) => v.id), { date: st.date, addTransport: st.transport });
+        const before = planLeft();
+        const ids = picks.map((v) => v.id);
         st.picks.clear();
         st.paste = '';
+        YD.shipOut(ids, { date: st.date, addTransport: st.transport, shipDate: st.shipDate || null });
+        st.shipDate = '';
+        YV.stampAfter('.vh-tiles .tile:nth-child(3)', '搬出'); // 「今日搬出した車」の札に判子（数字は前の値から回る）
+        if (before > 0 && planLeft() === 0) YV.celebrate(document.querySelector('.vh-tiles .tile')); // 今日の搬出予定が全部終わった節目だけ
         UI.toast(`${picks.length}台を搬出しました`);
       },
     },

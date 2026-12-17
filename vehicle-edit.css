@@ -1,6 +1,9 @@
 /* 車両の「情報を直す」ダイアログ（mock/vehicle-edit.js）。入/切のつまみと押して入れるボタンは price-dialog.css の部品を使う。
    動かすのは transform と opacity と色だけ。時間と曲線は --tz-* の変数を使う。動きを減らす設定は tezawari.css がまとめて止める。 */
 
+/* 1行目：得意先と管理番号は半分ずつ（左が200pxだけだと、得意先の名前が選択欄で切れ、管理番号の説明が3行に折れる） */
+.ve-grid > .ve-half { grid-column: span 2; }
+
 /* 得意先の札（請求のしかた・管理番号の要否） */
 .ve-cust { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; min-height: 22px; }
 
@@ -35,6 +38,7 @@
 .ve-chg-after { overflow-wrap: anywhere; }
 
 @media (max-width: 560px) {
+  .ve-grid > .ve-half { grid-column: 1 / -1; }
   .ve-grid .ve-outdate { grid-column: 1 / -1; }
   .ve-daterow > .inp { width: 100%; }
   .ve-mgmt { flex-wrap: wrap; }

@@ -6,6 +6,7 @@
   // auto: 探す欄を変えた直後だけ、見つかった区画を自動で開く
   const st = { sel: '', find: '', picks: new Set(), scroll: false, auto: false };
   let seen = null;
+  let lastHit = ''; // 前に光らせた「探した車の区画」（同じ結果のあいだは、描き直しても弾ませ直さない）
 
   function fromRoute(p) {
     if (p === seen) return;
@@ -42,8 +43,9 @@
     const hit = hitLocs.has(l.code);
     return `<button type="button" class="vh-cell ${level(l.count, l.capacity)} ${on ? 'on' : ''} ${hit ? 'hit' : ''} ${wide ? 'wide' : ''}" data-loc="${esc(l.code)}" aria-pressed="${on}" aria-label="${esc(label)} ${l.count}台（置ける台数 ${l.capacity}台）${hit ? '・探している車があります' : ''}">
       <span class="vh-cell-code">${esc(label)}</span>
-      <span class="vh-cell-n">${l.count}<small>/${l.capacity}</small></span>
+      <span class="vh-cell-n" data-key="cell-n-${esc(l.code)}" data-tz-pop>${l.count}<small>/${l.capacity}</small></span>
       ${dots(l.count, l.capacity)}
+      ${on ? '<span class="vh-ring" data-key="yard-ring" data-tz-scale aria-hidden="true"></span>' : ''}
     </button>`;
   }
 
@@ -67,7 +69,7 @@
     [...st.picks].forEach((id) => { if (!list.some((v) => v.id === id)) st.picks.delete(id); });
     const hitIds = new Set(hits.map((v) => v.id));
     const title = st.sel === NONE ? `置き場所が決まっていない車（${list.length}台）` : `${st.sel} の車（${list.length}台／置ける台数 ${l ? l.capacity : '—'}台）`;
-    const rows = list.map((v) => `<tr data-go="#/vehicle/${esc(v.id)}" class="${hitIds.has(v.id) ? 'warn' : st.picks.has(v.id) ? 'sel' : ''}">
+    const rows = list.map((v) => `<tr data-go="#/vehicle/${esc(v.id)}" data-key="yd-${esc(v.id)}" class="${hitIds.has(v.id) ? 'warn' : st.picks.has(v.id) ? 'sel' : ''}">
       <td class="c"><input type="checkbox" data-yd-pick="${esc(v.id)}" ${st.picks.has(v.id) ? 'checked' : ''} aria-label="${esc(v.chassis)} を選ぶ"></td>
       <td>${UI.chassis(v.chassis)}${hitIds.has(v.id) ? ` ${UI.badge('探している車', 'orange')}` : ''}<div class="small muted nowrap">${esc(YD.modelName(v))}・搬入 ${fmtDate(v.inDate)}</div></td>
       <td class="vh-cust">${esc(custName(v.customerId))}${notes(v)}</td></tr>`).join('');
@@ -78,7 +80,7 @@
       cls: 'flush vh-yard-panel',
       body: list.length ? `
         <div class="vh-selbar">
-          <span class="strong">選んだ車 ${st.picks.size}台</span>
+          <span class="strong" data-key="yd-selcount" data-tz-pop>選んだ車 ${st.picks.size}台</span>
           <span class="row">${UI.btn(st.picks.size === list.length ? '選ぶのをやめる' : 'すべて選ぶ', { act: 'yd-all', kind: 'quiet' })}
           ${UI.btn('置き場所を変える', { act: 'yd-move', kind: 'primary', icon: 'map', attrs: { disabled: !st.picks.size } })}
           ${UI.btn('CSVで出す', { act: 'yd-csv', icon: 'export' })}</span>
@@ -107,7 +109,7 @@
         const n = cells.reduce((t, l) => t + l.count, 0);
         const cap = cells.reduce((t, l) => t + l.capacity, 0);
         return `<section class="vh-area">
-          <div class="vh-area-head"><h3>${esc(a.name)}</h3><span class="small muted">${esc(a.note || '')}</span><span class="vh-area-n">${n}<small>/${cap}台</small></span></div>
+          <div class="vh-area-head"><h3>${esc(a.name)}</h3><span class="small muted">${esc(a.note || '')}</span><span class="vh-area-n" data-key="area-n-${esc(a.code)}" data-tz-pop>${n}<small>/${cap}台</small></span></div>
           <div class="vh-cells">${cells.map((l) => cell(l, hitLocs)).join('')}</div>
         </section>`;
       }).join('');
@@ -153,6 +155,10 @@
         if (c.checked) st.picks.add(c.dataset.ydPick); else st.picks.delete(c.dataset.ydPick);
         App.render();
       }));
+      const hitNow = [...root.querySelectorAll('.vh-cell.hit')];
+      const hitKey = hitNow.map((c) => c.dataset.loc).join('|');
+      if (hitKey && hitKey !== lastHit && window.TZ) hitNow.slice(0, 6).forEach((c) => TZ.pop(c));
+      lastHit = hitKey;
       // 本文が狭くて一覧が区画の下に回っているときは、区画を押したら一覧まで動かす
       if (st.scroll) {
         st.scroll = false;

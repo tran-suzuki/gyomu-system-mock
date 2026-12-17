@@ -1,13 +1,19 @@
 /* 作業の指示と完了・検査と再検査の期限・現場の画面・料金表とマスタの見た目 */
 
 /* ---- 作業の指示と完了 ---- */
-.wk-staff { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 8px; }
-.wk-person { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-align: left; min-width: 0; }
+.wk-staff { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; } /* 6人が5人＋1人に割れない幅 */
+.wk-person { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-align: left; min-width: 0; transition: transform var(--tz-t-press) var(--tz-ease-out), border-color var(--tz-t-hover) var(--tz-ease-move); touch-action: manipulation; }
+.wk-person:active { transform: scale(var(--tz-press-scale)); }
 .wk-person:hover { border-color: var(--accent); }
-.wk-person.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-tint); }
+/* 選んだ札の枠と色は「滑る印」（.wk-ink）が受け持つ。選び直すと、前の札から今の札へ滑って移る */
+.wk-person.on { border-color: var(--line); }
+.wk-person > :not(.wk-ink) { position: relative; z-index: 1; }
+.wk-ink { position: absolute; inset: -1px; z-index: 0; border: 2px solid var(--accent); border-radius: 8px; background: var(--accent-tint); pointer-events: none; }
+.wk-person .wk-ink.tz-flash::after { content: none; }
 .wk-person .row { flex-wrap: nowrap; min-width: 0; }
 .wk-nums { display: flex; gap: 10px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
-.wk-nums b { font-size: 15px; color: var(--ink); }
+.wk-nums b { display: inline-block; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.wk-nums b.zero { color: var(--muted); font-weight: 500; } /* 0 は薄くして、数字のある所に目が行くようにする */
 .wk-nums .late b { color: var(--red); }
 .wk-noone { background: var(--line-strong); }
 .wk-list .tabs, .in-list .tabs { padding: 0 12px; }
@@ -18,6 +24,7 @@
 .wk-bulk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 16px; background: var(--surface-soft); border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
 .wk-bulk.on { background: var(--accent-tint); }
 .wk-bulk-text { flex: 1 1 260px; font-size: 13px; color: var(--ink-soft); }
+.wk-bulk-text b { display: inline-block; }
 .wk-ck { display: inline-grid; place-items: center; width: 34px; height: 34px; cursor: pointer; margin: -6px 0; }
 .wk-ck input { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
 .wk-tbl td:first-child, .wk-tbl th:first-child { width: 44px; padding-left: 8px; padding-right: 0; }
@@ -51,6 +58,8 @@
 .in-result { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .in-opt { position: relative; display: flex; align-items: center; justify-content: center; min-height: 56px; border: 2px solid var(--line-strong); border-radius: 10px; font-size: 18px; font-weight: 800; cursor: pointer; background: var(--surface); }
 .in-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.in-opt { transition: transform var(--tz-t-press) var(--tz-ease-out), background-color var(--tz-t-hover) var(--tz-ease-move), border-color var(--tz-t-hover) var(--tz-ease-move), color var(--tz-t-hover) var(--tz-ease-move); touch-action: manipulation; }
+.in-opt:active { transform: scale(var(--tz-press-scale)); }
 .in-opt:has(input:focus-visible) { outline: 3px solid var(--orange); outline-offset: 2px; }
 .in-pass:has(input:checked) { border-color: var(--green); background: var(--green-tint); color: var(--green); }
 .in-fail:has(input:checked) { border-color: var(--red); background: var(--red-tint); color: var(--red); }
@@ -66,11 +75,16 @@
 .tb > section:first-child .tb-h { margin-top: 0; }
 .tb-who { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 10px; }
 .tb-person > span:nth-child(2) { white-space: nowrap; }
-.tb-person { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 17px; font-weight: 700; text-align: left; line-height: 1.25; min-width: 0; }
-.tb-person.on { border-color: var(--accent); background: var(--accent-tint); box-shadow: 0 0 0 2px var(--accent-tint); }
+.tb-person { position: relative; display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; background: var(--surface); font-size: 17px; font-weight: 700; text-align: left; line-height: 1.25; min-width: 0; }
+/* 選んだ札の枠と色は「滑る印」（.tb-ink）が受け持つ。人を選び直すと、前の札から今の札へ滑って移る */
+.tb-person.on { border-color: var(--line); }
+.tb-person > :not(.tb-ink) { position: relative; z-index: 1; }
+.tb-ink { position: absolute; inset: -2px; z-index: 0; border: 2px solid var(--accent); border-radius: 12px; background: var(--accent-tint); box-shadow: 0 0 0 2px var(--accent-tint); pointer-events: none; }
+.tb-person .tb-ink.tz-flash::after { content: none; }
 .tb-person .avatar { width: 38px; height: 38px; font-size: 17px; }
 .tb-person small { display: block; font-size: 13px; color: var(--muted); font-weight: 600; }
-.tb-count { margin-left: auto; min-width: 34px; padding: 2px 8px; border-radius: 999px; background: var(--orange); color: #fff; text-align: center; font-size: 15px; }
+.tb-count { margin-left: auto; min-width: 34px; padding: 2px 8px; border-radius: 999px; background: var(--orange); color: #fff; text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; }
+.tb-count.zero { background: var(--line-strong); color: var(--ink); } /* 0件の人は、橙の札で目立たせない */
 .tb-find { margin-top: 22px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
 .tb-label { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 800; margin-bottom: 8px; }
 .tb-find .inp { min-height: 58px; font-size: 26px; font-weight: 700; letter-spacing: .12em; }
@@ -103,6 +117,7 @@
 .tb-photo { cursor: pointer; flex: 1 1 150px; }
 .tb-photo:focus-within { outline: 3px solid var(--orange); outline-offset: 2px; }
 .tb-thumbs { display: flex; gap: 6px; flex-wrap: wrap; width: 100%; }
+.tb-thumb { position: relative; display: block; width: 60px; height: 60px; border-radius: 8px; overflow: hidden; line-height: 0; }
 .tb-thumbs img { width: 60px; height: 60px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .tb-donebox { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px; }
 .tb-done-row { display: flex; align-items: center; gap: 12px; min-height: 60px; }
@@ -116,6 +131,8 @@
 .tb-other { margin-top: 16px; display: grid; gap: 10px; }
 .tb-other[hidden] { display: none; }
 .tb-other .inp { min-height: 52px; font-size: 17px; }
+.tb-err { font-size: 16px; font-weight: 700; }
+.tb-err[hidden] { display: none; }
 
 /* ---- 料金表・マスタ ---- */
 .ms-pad { padding: 0 16px 12px; }
@@ -167,7 +184,80 @@
   .tb-hit-loc { flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 10px; font-size: 30px; }
   .in-result { grid-template-columns: 1fr 1fr; }
 }
-.wk-work { min-width: 150px; }
+.wk-work { min-width: 172px; }
 .wk-loc { min-width: 72px; max-width: 200px; }
 .ms-name { min-width: 120px; }
 .in-reason { min-width: 110px; }
+/* 表の文字は、言葉の切れ目で折り返す（「ドアのへこ／み・キズ」のように語の途中で切れない） */
+.in-list .tbl td, .wk-list .tbl td { word-break: auto-phrase; overflow-wrap: anywhere; } /* 入りきらない語だけは、従来どおりどこでも折る */
+
+/* ---- ホーム ---- */
+/* 札7枚が「4枚＋3枚＋空き1」にならないよう、上の段は4枚・下の段は3枚で幅をそろえる（狭い画面では、最後の1枚を横いっぱいにする） */
+.page-home .tile-value[data-tz-pop] { align-self: flex-start; }
+@media (min-width: 981px) {
+  .page-home .tiles { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .page-home .tiles > .tile { grid-column: span 3; }
+  .page-home .tiles > .tile:nth-child(n+5) { grid-column: span 4; }
+}
+@media (max-width: 760px) {
+  .page-home .tiles > .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* 「最近の動き」：頭文字の丸と文が、1行目で並ぶようにする（長い文は丸の下へ回り込まず、文の中で折り返す） */
+.page-home .list-plain .row { flex-wrap: nowrap; align-items: flex-start; }
+.page-home .list-plain .row > span:last-child { min-width: 0; }
+
+/* ---- 部品代もいっしょに入れる欄 ---- */
+.wp { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.wp[hidden], .wp-fields[hidden], .wp-total[hidden] { display: none; }
+.wp-fields { margin-top: 10px; }
+.wp-unit { display: flex; align-items: center; gap: 8px; }
+.wp-unit span { color: var(--muted); font-weight: 600; }
+.wp-total { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.wp-sum b { font-size: 19px; }
+.wp-sum small { margin-left: 4px; color: var(--muted); }
+.wp-line { color: var(--ink-soft); }
+.vh-part .vh-wname { padding-left: 24px; }
+
+/* ---- 検査のカレンダー・申込書と検査票 ---- */
+.in-since { color: #B45309; font-weight: 700; }
+.in-days { margin-top: 10px; }
+.in-days .pd-chip small { margin-left: 4px; color: inherit; opacity: 1; }
+.in-cal { padding: 0 16px 12px; }
+.in-cal-head { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.in-cal-head b { font-size: 16px; min-width: 100px; text-align: center; }
+.in-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.in-wd { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); }
+.in-day { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-height: 76px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); text-align: left; min-width: 0; }
+.in-day.blank { border: none; background: none; }
+.in-day.off { background: var(--gray-tint); color: var(--muted); }
+.in-day.today .in-day-n { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px; }
+.in-day.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.in-day:not(.blank):hover { border-color: var(--accent); }
+.in-day-n { font-weight: 700; font-size: 13px; }
+.in-day-n small { margin-left: 4px; font-size: 11px; font-weight: 600; }
+.in-ev { padding: 0 6px; border-radius: 5px; font-size: 12px; font-weight: 700; line-height: 1.7; white-space: nowrap; overflow: hidden; }
+.in-ev i { font-style: normal; }
+.in-ev.dl { background: var(--amber-tint); color: var(--amber); }
+.in-ev.hot { background: var(--red-tint); color: var(--red); }
+.in-ev.pl { background: var(--teal-tint); color: var(--teal); }
+.in-cal-note { margin: 0 16px 14px; }
+.in-cal-h { margin: 4px 16px 8px; font-size: 15px; }
+.in-cal-h4 { margin: 10px 16px 6px; font-size: 13px; color: var(--ink-soft); }
+@media (max-width: 560px) {
+  .in-cal { padding: 0 8px 12px; }
+  .in-grid { gap: 2px; }
+  .in-day { min-height: 62px; padding: 3px; }
+  .in-day-n small { display: block; margin: 0; }
+  .in-ev { padding: 0 2px; font-size: 11px; text-align: center; }
+  .in-ev i { display: none; }
+}
+
+/* ---- 現場の画面：出す作業の切り替え ---- */
+.tb-shows { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tb-show { min-height: 48px; padding: 0 16px; border: 2px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 16px; font-weight: 700; touch-action: manipulation; }
+.tb-show b { margin-left: 4px; color: var(--muted); }
+.tb-show.on { border-color: var(--accent); background: var(--accent-tint); color: var(--accent-ink); }
+.tb-show.on b { color: var(--accent-ink); }
+.tb-part { margin-top: 4px; font-size: 16px; font-weight: 700; color: var(--ink-soft); }
+.tb-assignee { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+.tb-done-who { flex: none; font-size: 14px; }

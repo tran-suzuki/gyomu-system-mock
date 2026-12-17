@@ -1,21 +1,29 @@
-// 検査と再検査の期限: 検査で不合格になった車は、最初の検査日から30日以内に再検査が必要。
+// 検査と再検査の期限: 検査で不合格になった車は、検査の種類ごとに決めた日数（料金表で設定）のうちに再検査が必要。
+// 再検査待ちは、期限の近い順・検査日の順・カレンダーの3つの見方を同じ場所で切り替える。
 // 期限を過ぎた車は赤、7日以内の車は橙で知らせる。結果を入れると、直す作業と再検査をその場で指示できる。
 (() => {
   const { esc, yen, fmtDate, TODAY } = YU;
   const STEP = 60;
-  let S = { tab: 'wait', only: '', limit: STEP, hash: '' };
-  const set = (patch) => { S = { ...S, ...patch }; App.render(); };
-  const typeOf = (code) => (code === 'REI' ? '再検査' : 'EA検査');
-  const codeOf = (type) => (type === '再検査' ? 'REI' : 'EA');
+  let S = { tab: 'wait', only: '', limit: STEP, hash: '', view: 'deadline', ym: TODAY.slice(0, 7), day: '' };
+  // 表の行に名前（data-key）を付けると、結果を入れて行が減ったとき下の行が詰まり、増えた行は光る。
+  // ただしタブ・絞り込みを変えた描き直しでは、行を滑らせず光らせない。そのため描き直しが済んでから名前を付ける
+  let quiet = false;
+  let deferKeys = false;
+  const set = (patch) => { quiet = true; S = { ...S, ...patch }; App.render(); };
+  const typeOf = (code) => YW.inspectionName(code);
+  const codeOf = (type) => (type === '再検査' ? 'REI' : (YD.state.items.find((it) => YD.isInspection(it.code) && it.name === type) || { code: 'EA' }).code);
+  const firstType = () => (YD.inspectionTypes()[0] || { name: 'EA検査' }).name;
+  const typeBadge = (type) => UI.badge(type, type === '再検査' ? 'purple' : 'teal');
   const leftText = (d) => (d < 0 ? `${-d}日過ぎています` : d === 0 ? '今日まで' : `あと${d}日`);
   const leftTone = (d) => (d < 0 ? 'late' : d <= 7 ? 'soon' : '');
   const sbtn = (label, act, data, kind = 'ghost') => `<button type="button" class="btn btn-sm btn-${kind}" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${esc(label)}</button>`;
 
   function syncQuery(params) {
     const hash = window.location.hash;
-    if (hash === S.hash) return;
+    if (hash === S.hash) return false;
     const tab = (params.query || {}).tab;
     S = { ...S, hash, ...(['wait', 'today', 'log'].includes(tab) ? { tab } : {}) };
+    return true;
   }
 
   function addWorkdays(ymd, n) {
@@ -24,14 +32,15 @@
     while (left > 0) { d = YU.addDays(d, 1); if (YU.isWorkday(d)) left -= 1; }
     return d;
   }
-  // 次に入れる検査の期限。直前が不合格なら、最初に不合格になった日から30日。そうでなければ検査日から30日。
-  function deadlineFor(vehicleId, date) {
+  // 次に入れる検査の期限。直前が不合格なら、最初に不合格になった検査の期限のまま。そうでなければ、検査日からその種類の日数。
+  function deadlineFor(vehicleId, date, type) {
     const list = YD.inspectionsOf(vehicleId);
     const last = list[list.length - 1];
-    if (!last || last.result !== 'fail') return { deadline: YU.addDays(date, 30), first: true };
+    if (!last || last.result !== 'fail') return { deadline: YU.addDays(date, YD.recheckDays(type)), first: true, days: YD.recheckDays(type) };
     let first = last;
     for (let i = list.length - 1; i >= 0 && list[i].result === 'fail'; i -= 1) first = list[i];
-    return { deadline: first.deadline || YU.addDays(first.date, 30), first: false, failDate: first.date };
+    const deadline = first.deadline || YU.addDays(first.date, YD.recheckDays(first.type));
+    return { deadline, first: false, failDate: first.date, days: YU.diffDays(first.date, deadline) };
   }
   // 不合格のあとに入れた「直す作業」と、指示中の「再検査」
   function followUps(v, failDate) {
@@ -46,6 +55,52 @@
 
   const vcell = (v) => `${UI.chassis(v.chassis)}<div class="small muted">${esc(YD.modelName(v))}・${esc(YW.customerName(v))}</div>`;
 
+  // 検査日から1週間たっても再検査が済んでいない車は、期限がまだ先でも目立たせる
+  const sinceText = (d) => { const n = YU.diffDays(d, TODAY); return `<div class="small ${n >= 7 ? 'in-since' : 'muted'}">${n ? `${n}日前` : '今日'}</div>`; };
+  const VIEWS = [['deadline', '期限の近い順'], ['date', '検査日の順'], ['cal', 'カレンダー']];
+  const viewBar = () => `<div class="row in-log-filter" role="group" aria-label="再検査待ちの見方">${VIEWS.map(([k, l]) => `<button type="button" class="chip ${S.view === k ? 'on' : ''}" data-act="view" data-k="${k}" aria-pressed="${S.view === k}">${l}</button>`).join('')}</div>`;
+
+  function waitArea(list) {
+    if (S.view === 'cal') return viewBar() + calendar(list);
+    const rows = S.view === 'date' ? list.slice().sort((a, b) => a.info.failDate.localeCompare(b.info.failDate) || a.info.deadline.localeCompare(b.info.deadline)) : list;
+    return viewBar() + waitTable(rows);
+  }
+
+  // ---- カレンダー: 再検査の期限と検査の予定を、営業日・休みの日と見比べる ----
+  function calendar(wait) {
+    const start = `${S.ym}-01`;
+    const end = YU.monthEnd(start);
+    const lead = ['日', '月', '火', '水', '木', '金', '土'].indexOf(YU.weekday(start));
+    const plans = YD.state.works.filter((w) => YW.isInspection(w.itemCode) && w.status === 'todo' && w.dueDate);
+    const cells = Array.from({ length: lead }, () => '<span class="in-day blank"></span>');
+    for (let d = start; d <= end; d = YU.addDays(d, 1)) {
+      const dl = wait.filter((x) => x.info.deadline === d);
+      const pl = plans.filter((w) => w.dueDate === d);
+      const off = !YU.isWorkday(d);
+      const hot = dl.some((x) => x.info.daysLeft <= 7);
+      cells.push(`<button type="button" class="in-day ${off ? 'off' : ''} ${d === TODAY ? 'today' : ''} ${d === S.day ? 'on' : ''}" data-act="day" data-d="${d}" aria-pressed="${d === S.day}" aria-label="${fmtDate(d)}${off ? ' 休み' : ''} 再検査の期限 ${dl.length}台 検査の予定 ${pl.length}件">
+        <span class="in-day-n">${Number(d.slice(8))}${off ? '<small>休み</small>' : ''}</span>
+        ${dl.length ? `<span class="in-ev ${hot ? 'hot' : 'dl'}"><i>期限</i> ${dl.length}台</span>` : ''}
+        ${pl.length ? `<span class="in-ev pl"><i>検査</i> ${pl.length}件</span>` : ''}</button>`);
+    }
+    let below = '<p class="note in-cal-note">日を押すと、その日が期限の車と、検査の予定が下に出ます。</p>';
+    if (S.day) {
+      const dl = wait.filter((x) => x.info.deadline === S.day);
+      const pl = plans.filter((w) => w.dueDate === S.day);
+      let prev = S.day;
+      while (!YU.isWorkday(prev)) prev = YU.addDays(prev, -1);
+      below = `<h3 class="in-cal-h">${fmtDate(S.day)}${YU.isWorkday(S.day) ? '' : '（休みの日）'}</h3>
+        ${dl.length && prev !== S.day ? `<p class="note note-warn in-cal-note">期限の日が休みです。前の営業日の ${fmtDate(prev)} までに再検査をしてください。</p>` : ''}
+        ${dl.length ? `<h4 class="in-cal-h4">再検査の期限 ${dl.length}台</h4>${waitTable(dl)}` : ''}
+        ${pl.length ? `<h4 class="in-cal-h4">検査の予定 ${pl.length}件</h4>${todayTable(pl)}` : ''}
+        ${dl.length || pl.length ? '' : UI.empty('この日が期限の車も、検査の予定もありません')}`;
+    }
+    return `<div class="in-cal">
+      <div class="in-cal-head">${UI.btn('前の月', { act: 'month', kind: 'ghost', attrs: { 'data-n': -1 } })}<b>${YU.fmtMonth(S.ym)}</b>${UI.btn('次の月', { act: 'month', kind: 'ghost', attrs: { 'data-n': 1 } })}</div>
+      <div class="in-grid">${['日', '月', '火', '水', '木', '金', '土'].map((w) => `<span class="in-wd">${w}</span>`).join('')}${cells.join('')}</div>
+    </div>${below}`;
+  }
+
   function waitTable(list) {
     if (!list.length) return UI.empty('再検査を待っている車はありません');
     const rows = list.map(({ vehicle: v, info }) => {
@@ -56,16 +111,16 @@
       const re = fu.re
         ? `<span class="row">${UI.badge(`${fmtDate(fu.re.dueDate)} 予定`, 'blue')}${UI.avatar(fu.re.assigneeId)}</span>`
         : sbtn('再検査を指示', 're', { v: v.id });
-      return `<tr data-go="#/vehicle/${esc(v.id)}" class="${info.daysLeft < 0 ? 'danger' : info.daysLeft <= 7 ? 'warn' : ''}">
+      return `<tr data-go="#/vehicle/${esc(v.id)}" data-ikey="iw-${esc(v.id)}" class="${info.daysLeft < 0 ? 'danger' : info.daysLeft <= 7 ? 'warn' : ''}">
         <td>${vcell(v)}</td>
         <td class="num"><span class="days ${leftTone(info.daysLeft)}">${leftText(info.daysLeft)}</span></td>
-        <td class="nowrap strong">${fmtDate(info.deadline)}</td>
+        <td class="nowrap strong">${fmtDate(info.deadline)}<div class="small muted">${esc(info.type)}<br>${info.days}日以内</div></td>
         <td class="in-reason">${esc(info.reason || '')}</td>
         <td class="wk-loc">${YW.locCell(v)}</td>
-        <td class="nowrap">${fmtDate(info.failDate)}</td>
+        <td class="nowrap">${fmtDate(info.failDate)}${sinceText(info.failDate)}</td>
         <td>${fix}</td>
         <td>${re}</td>
-        <td>${sbtn('結果を入れる', 'result', { v: v.id, w: fu.re ? fu.re.id : '' }, 'primary')}</td>
+        <td>${sbtn('結果を入れる', 'result', { v: v.id, w: fu.re ? fu.re.id : '' }, info.daysLeft <= 7 ? 'primary' : 'ghost')}</td>
       </tr>`;
     }).join('');
     return `<div class="tbl-wrap"><table class="tbl">
@@ -79,14 +134,14 @@
       const v = YD.vehicle(w.vehicleId) || {};
       const info = YD.recheck(v.id);
       const late = w.dueDate < TODAY;
-      return `<tr data-go="#/vehicle/${esc(v.id)}" class="${late ? 'warn' : ''}">
+      return `<tr data-go="#/vehicle/${esc(v.id)}" data-ikey="it-${esc(w.id)}" class="${late ? 'warn' : ''}">
         <td>${vcell(v)}</td>
         <td class="wk-loc">${YW.locCell(v)}</td>
-        <td>${w.itemCode === 'REI' ? UI.badge('再検査', 'purple') : UI.badge('EA検査', 'teal')}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}</td>
+        <td>${typeBadge(typeOf(w.itemCode))}${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}</td>
         <td class="nowrap ${late ? 'red strong' : ''}">${fmtDate(w.dueDate)}</td>
         <td>${UI.avatar(w.assigneeId, true)}</td>
         <td>${info ? `<span class="days ${leftTone(info.daysLeft)}">期限 ${fmtDate(info.deadline)}（${leftText(info.daysLeft)}）</span>` : '<span class="muted">—</span>'}</td>
-        <td>${sbtn('結果を入れる', 'result', { v: v.id, w: w.id }, 'primary')}</td>
+        <td>${sbtn('結果を入れる', 'result', { v: v.id, w: w.id }, late ? 'primary' : 'ghost')}</td>
       </tr>`;
     }).join('');
     return `<div class="tbl-wrap"><table class="tbl">
@@ -105,7 +160,7 @@
       return `<tr data-go="#/vehicle/${esc(v.id)}">
         <td class="nowrap">${fmtDate(i.date)}</td>
         <td>${vcell(v)}</td>
-        <td>${i.type === '再検査' || i.recheck ? UI.badge('再検査', 'purple') : UI.badge(i.type || 'EA検査', 'teal')}</td>
+        <td>${typeBadge(i.type === '再検査' || i.recheck ? '再検査' : i.type || 'EA検査')}</td>
         <td>${i.result === 'pass' ? UI.badge('合格', 'green') : UI.badge('不合格', 'red')}</td>
         <td>${esc(i.reason || '')}</td>
         <td class="nowrap">${i.deadline ? `再検査の期限 ${fmtDate(i.deadline)}` : ''}</td>
@@ -126,7 +181,7 @@
       ${vid ? '' : `<div class="in-find">${UI.field('車体番号（下5桁でよい）', UI.input({ name: 'find', placeholder: '例: 12345', attrs: { autocomplete: 'off' } }))}<div data-cands></div></div>`}
       <div data-veh></div>
       <div class="form-grid in-gap">
-        ${UI.field('検査の種類', UI.select({ name: 'type', value: 'EA検査', options: [['EA検査', 'EA検査（初回）'], ['再検査', '再検査']] }))}
+        ${UI.field('検査の種類', UI.select({ name: 'type', value: firstType(), options: [...YD.inspectionTypes().map((it) => [it.name, `${it.name}（初回）`]), ['再検査', '再検査']] }))}
         ${UI.field('検査日', UI.input({ name: 'date', type: 'date', value: TODAY, attrs: { max: TODAY } }))}
       </div>
       <div class="in-result" role="radiogroup" aria-label="結果">
@@ -175,13 +230,16 @@
       </div>`;
       const last = hist[hist.length - 1];
       const w = workId ? YD.work(workId) : null;
-      el.querySelector('[name="type"]').value = w ? typeOf(w.itemCode) : (last && last.result === 'fail' ? '再検査' : 'EA検査');
+      el.querySelector('[name="type"]').value = w ? typeOf(w.itemCode) : (last && last.result === 'fail' ? '再検査' : firstType());
     }
 
     function paint(el) {
       const f = UI.form(el);
       const fail = f.result === 'fail';
-      el.querySelector('[data-failbox]').hidden = !fail;
+      const failBox = el.querySelector('[data-failbox]');
+      const wasHidden = failBox.hidden;
+      failBox.hidden = !fail;
+      if (fail && wasHidden && window.TZ) TZ.enter(failBox, ':scope > *'); // 不合格を選んだときだけ、続きの入力欄が浮かび上がる
       const v = YD.vehicle(vid);
       const workBox = el.querySelector('[data-work]');
       if (!v) { workBox.innerHTML = ''; return; }
@@ -192,9 +250,9 @@
         ? `<p class="note">指示中の「${esc(w.name)}」（予定 ${fmtDate(w.dueDate)}・${esc((YD.staff(w.assigneeId) || {}).name || '担当未定')}）を完了にします。</p>`
         : `<label class="check"><input type="checkbox" name="charge" checked><span>「${esc(f.type)}」の料金（${yen(price)}）を作業に足して、請求に載せる</span></label>`;
       if (!fail) return;
-      const dl = deadlineFor(v.id, f.date || TODAY);
+      const dl = deadlineFor(v.id, f.date || TODAY, f.type);
       const over = f.doRe && f.reDue && f.reDue > dl.deadline;
-      el.querySelector('[data-deadline]').innerHTML = `<p class="note ${over ? 'note-red' : 'note-warn'} in-gap">再検査の期限は <b>${fmtDate(dl.deadline)}</b> です（${dl.first ? 'この検査日' : `最初の不合格 ${fmtDate(dl.failDate)}`}から30日）。${over ? '再検査の予定日が期限を過ぎています。' : ''}</p>`;
+      el.querySelector('[data-deadline]').innerHTML = `<p class="note ${over ? 'note-red' : 'note-warn'} in-gap">再検査の期限は <b>${fmtDate(dl.deadline)}</b> です（${dl.first ? 'この検査日' : `最初の不合格 ${fmtDate(dl.failDate)}`}から${dl.days}日）。${over ? '再検査の予定日が期限を過ぎています。' : ''}</p>`;
       const fp = Math.round(Number(f.fixPrice || 0));
       const warns = fp > 0 && f.fixItem ? YD.checkAmount(f.fixItem, YD.cls(v), fp, 1).warnings : [];
       el.querySelector('[data-fixwarn]').innerHTML = warns.length ? `<div class="note note-warn">${warns.map(esc).join('<br>')}</div>` : '';
@@ -227,7 +285,7 @@
       YW.showErr(el, errs);
       if (errs.length) return;
       const reason = fail ? (f.reason === 'その他' ? (f.detail.trim() || 'その他') : `${f.reason}${f.detail.trim() ? `（${f.detail.trim()}）` : ''}`) : '';
-      const dl = deadlineFor(v.id, f.date);
+      const dl = deadlineFor(v.id, f.date, f.type);
       const w = workFor(f.type);
       const code = codeOf(f.type);
       const added = [];
@@ -265,6 +323,7 @@
         el.addEventListener('input', (ev) => { if (ev.target.name === 'find') paintCands(el); paint(el); });
         el.addEventListener('change', (ev) => {
           const t = ev.target;
+          if (t.name === 'result' && window.TZ) TZ.pop(t.closest('.in-opt')); // 合格・不合格を選んだ札が弾む
           if (t.name === 'vid') { vid = t.value; paintVehicle(el); }
           if (t.name === 'reason') {
             const fix = (YW.FAIL_REASONS.find(([r]) => r === t.value) || [])[1];
@@ -284,27 +343,31 @@
   App.page('inspect', {
     title: '検査と再検査の期限',
     render(params) {
-      syncQuery(params);
+      const urlChanged = syncQuery(params);
+      deferKeys = quiet || urlChanged;
+      quiet = false;
       const wait = YD.recheckList();
       const late = wait.filter((x) => x.info.daysLeft < 0).length;
       const soon = wait.filter((x) => x.info.daysLeft >= 0 && x.info.daysLeft <= 7).length;
       const today = todayList();
       const doneToday = YD.state.inspections.filter((i) => i.date === TODAY);
+      // 札の数字に名前（data-key）を付ける。検査の結果を入れて件数が変わると、前の値から回って弾む
+      const keyed = (html, i) => html.replace('class="tile-value" data-tz-count', `class="tile-value" data-tz-count data-key="ins-tile-${i}" data-tz-pop`);
       const tiles = [
         UI.tile({ label: '再検査の期限を過ぎた車', value: late, unit: '台', tone: late ? 'red' : 'green', href: '#/inspect?tab=wait' }),
         UI.tile({ label: '期限まで7日以内の車', value: soon, unit: '台', tone: soon ? 'amber' : 'green', href: '#/inspect?tab=wait' }),
         UI.tile({ label: '再検査を待っている車', value: wait.length, unit: '台', tone: 'blue', href: '#/inspect?tab=wait' }),
         UI.tile({ label: '今日の検査', value: today.length, unit: '件', tone: 'teal', href: '#/inspect?tab=today', sub: `今日入れた結果 ${doneToday.length}件（不合格 ${doneToday.filter((i) => i.result === 'fail').length}件）` }),
-      ].join('');
+      ].map(keyed).join('');
       let content = '';
-      if (S.tab === 'wait') content = waitTable(wait);
+      if (S.tab === 'wait') content = waitArea(wait);
       else if (S.tab === 'today') content = todayTable(today);
       else content = logTable();
       return `
         ${UI.head({
           title: '検査と再検査の期限',
-          sub: '検査で不合格になった車は、最初の検査日から30日以内に再検査が必要です。期限まで7日を切った車は、7日以内なら橙、期限を過ぎたら赤で表示します。',
-          actions: `${UI.btn('検査を指示する', { act: 'instruct', icon: 'plus' })}${UI.btn('検査の結果を入れる', { act: 'result', kind: 'primary', icon: 'check' })}`,
+          sub: '検査で不合格になった車は、検査の種類ごとに決めた期限までに再検査が必要です。期限まで7日以内の車は橙、期限を過ぎた車は赤で表示します。期限の日数は「料金表・マスタ」で決めます。',
+          actions: `${UI.btn('申込書・検査票を出す', { act: 'forms', icon: 'doc' })}${UI.btn('検査を指示する', { act: 'instruct', icon: 'plus' })}${UI.btn('検査の結果を入れる', { act: 'result', kind: 'primary', icon: 'check' })}`,
         })}
         <div class="tiles">${tiles}</div>
         <section class="card in-list">
@@ -313,10 +376,16 @@
         </section>`;
     },
     mount(root) {
+      const keyRows = () => root.querySelectorAll('tr[data-ikey]').forEach((tr) => tr.setAttribute('data-key', tr.dataset.ikey));
+      if (deferKeys) setTimeout(keyRows, 0); else keyRows();
       root.querySelectorAll('[data-tab-ins]').forEach((b) => b.addEventListener('click', () => set({ tab: b.dataset.tabIns, limit: STEP })));
     },
     actions: {
       result(el) { resultDialog({ vehicleId: el.dataset.v || '', workId: el.dataset.w || '' }); },
+      forms() { YIF.open(); },
+      view(el) { set({ view: el.dataset.k }); },
+      day(el) { set({ day: S.day === el.dataset.d ? '' : el.dataset.d }); },
+      month(el) { set({ ym: (Number(el.dataset.n) > 0 ? YU.addDays(YU.monthEnd(`${S.ym}-01`), 1) : YU.addDays(`${S.ym}-01`, -1)).slice(0, 7), day: '' }); },
       instruct() { YW.instruct({ itemCode: 'EA' }); },
       fix(el) {
         const v = YD.vehicle(el.dataset.v);

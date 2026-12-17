@@ -6,6 +6,19 @@
 window.YMS = (() => {
   const tabs = [];
   const actions = {};
+  // 保存した行を、描き直したあとの画面で一度だけ光らせる。行に data-mark="種類:ID" を付け、保存の前に mark を呼ぶ
+  let marked = '';
+  function mark(key) {
+    marked = key;
+    window.setTimeout(() => { if (marked === key) marked = ''; }, 1500);
+  }
+  function flashMarked(page) {
+    if (!marked) return;
+    const key = marked;
+    marked = '';
+    const el = page.querySelector(`[data-mark="${CSS.escape(key)}"]`);
+    if (el && window.TZ) TZ.flash(el);
+  }
   function tab(def) {
     tabs.push(def);
     tabs.sort((a, b) => a.order - b.order);
@@ -34,8 +47,29 @@ window.YMS = (() => {
   const editBtn = (act, id) => `<button type="button" class="btn btn-sm btn-ghost" data-act="${act}" data-id="${YU.esc(id)}">直す</button>`;
   const intOf = (s) => (String(s).trim() === '' ? NaN : Number(s));
   const okInt = (n, min = 0) => Number.isInteger(n) && n >= min;
-  return { tabs, actions, tab, dialog, radios, checkbox, datalist, editBtn, intOf, okInt };
+  return { tabs, actions, tab, mark, flashMarked, dialog, radios, checkbox, datalist, editBtn, intOf, okInt };
 })();
+
+// タブを押して移ったとき、下線は前のタブの位置から今のタブへ滑る（タブの切り替えは別の画面扱いなので、描き直しの仕組みに頼れない）。
+// 見出しとタブの帯は動かさず、中身の箱だけが浮かび上がる
+let inkFrom = null;
+function slideInk(page) {
+  const from = inkFrom;
+  inkFrom = null;
+  if (!from || !window.TZ || TZ.reduced()) return;
+  const ink = page.querySelector('.tab-ink');
+  if (!ink) return;
+  ['.page-head', '.tabs'].forEach((sel) => { const el = page.querySelector(sel); if (el) el.style.animation = 'none'; });
+  const now = ink.getBoundingClientRect();
+  const dx = from.left - now.left;
+  const sx = now.width ? from.width / now.width : 1;
+  if (Math.abs(dx) < 1 && Math.abs(sx - 1) < 0.01) return;
+  const curve = getComputedStyle(document.documentElement).getPropertyValue('--tz-ease-move').trim() || 'ease';
+  ink.animate([
+    { transform: `translateX(${dx}px) scaleX(${sx})`, transformOrigin: 'left center' },
+    { transform: 'none', transformOrigin: 'left center' },
+  ], { duration: TZ.ms('--tz-t-move', 280), easing: curve });
+}
 
 App.page('masters', {
   title: '料金表・マスタ',
@@ -47,9 +81,17 @@ App.page('masters', {
   },
   mount(root, params) {
     const page = root.querySelector('.page');
-    page.querySelectorAll('[data-tab-ms]').forEach((b) => b.addEventListener('click', () => App.go(`#/masters/${b.dataset.tabMs}`)));
+    slideInk(page);
+    page.querySelectorAll('[data-tab-ms]').forEach((b) => b.addEventListener('click', () => {
+      // 画面を移る前に、今の下線の位置を覚えておく（移ったあと、その位置から滑らせる）
+      const ink = page.querySelector('.tab-ink');
+      inkFrom = ink ? ink.getBoundingClientRect() : null;
+      window.setTimeout(() => { inkFrom = null; }, 800);
+      App.go(`#/masters/${b.dataset.tabMs}`);
+    }));
     const cur = YMS.tabs.find((t) => t.id === params.id) || YMS.tabs[0];
     if (cur.mount) cur.mount(page);
+    YMS.flashMarked(page);
   },
   actions: YMS.actions,
 });
@@ -66,12 +108,12 @@ App.page('masters', {
     const p = nowPrices(it);
     const table = it.mode === 'table';
     let next = '<span class="muted">なし</span>';
-    if (table && it.next && !applied(it)) next = `${UI.badge(`${fmtDate(it.next.from)}から`, 'orange')} 乗用車 ${yen(it.next.prices.car)}／トラック ${yen(it.next.prices.truck)}`;
+    if (table && it.next && !applied(it)) next = `${UI.badge(`${fmtDate(it.next.from)}から`, 'orange')} <span class="nowrap">乗用車 ${yen(it.next.prices.car)}／トラック ${yen(it.next.prices.truck)}</span>`;
     else if (table && applied(it)) next = `<span class="muted">${fmtDate(it.next.from)}に改定済み</span>`;
     return `<tr class="${it.active === false ? 'ms-off' : ''}" data-code="${esc(it.code)}">
-      <td class="strong ms-name">${esc(it.name)}${it.active === false ? ` ${UI.badge('使っていない', 'gray')}` : ''}</td>
+      <td class="strong ms-name">${esc(it.name)}${it.active === false ? ` ${UI.badge('使っていない', 'gray')}` : ''}${it.cat === '検査' && it.code !== 'REI' ? `<div class="small muted">再検査は${YD.recheckDays(it.name)}日以内</div>` : ''}</td>
       <td class="nowrap">${esc(it.cat)}</td>
-      <td>${table ? UI.badge('料金表の金額が自動で入る', 'blue') : UI.badge('毎回手で入れる', 'amber')}</td>
+      <td>${table ? '<span class="ms-mode">料金表の金額で自動</span>' : '<span class="ms-mode is-manual">毎回手で入れる</span>'}</td>
       <td class="num">${table ? `<span data-key="pr-car-${esc(it.code)}" data-tz-pop>${yen(p.car)}</span>` : '<span class="muted">毎回入れる</span>'}</td>
       <td class="num">${table ? `<span data-key="pr-truck-${esc(it.code)}" data-tz-pop>${yen(p.truck)}</span>` : '<span class="muted">毎回入れる</span>'}</td>
       <td class="nowrap">${esc(it.unit)}</td>
@@ -118,9 +160,16 @@ App.page('masters', {
           <div class="pd-daterow pd-rise"><span class="small muted">よく使う改定日</span>${YPD.dateChips('nextFrom')}</div>
           ${YPD.timeline()}
         </div>
+        <div class="ms-block" data-recheck hidden>
+          <div class="form-grid pd-grid-3">${UI.field('再検査の期限（不合格の日から何日以内）', `${n('recheckDays', it && it.recheckDays ? it.recheckDays : 30)}${YPD.chips('recheckDays', ['14', '28', '30'])}`, '2週間は14、4週間は28です。期限の7日前から、ホームと検査の画面で知らせます。')}</div>
+        </div>
         <div class="ms-block">${YPD.switchbox('active', it ? it.active !== false : true, '作業を指示するときの一覧に出す')}</div>`,
       mount(el) {
         YPD.wire(el, { cur: it && it.mode === 'table' ? cur : {} });
+        // 再検査の期限は、分類が「検査」の作業だけに出す（再検査そのものは、最初の検査の期限に従う）
+        const showDays = () => { el.querySelector('[data-recheck]').hidden = code === 'REI' || el.querySelector('[name="cat"]').value.trim() !== '検査'; };
+        el.addEventListener('input', showDays);
+        showDays();
       },
       save(f) {
         const errs = [];
@@ -141,6 +190,9 @@ App.page('masters', {
           else if (f.nextFrom <= TODAY) errs.push('改定日は明日以降の日付を入れてください。今日からの金額を変えるときは、上の金額を直します。');
           if (!YMS.okInt(nc) || !YMS.okInt(nt)) errs.push('新しい金額を、乗用車・トラックとも0以上の整数で入れてください。');
         }
+        const isIns = f.cat.trim() === '検査' && code !== 'REI';
+        const days = YMS.intOf(f.recheckDays);
+        if (isIns && !YMS.okInt(days, 1)) errs.push('再検査の期限の日数を、1以上の整数で入れてください。');
         if (errs.length) return errs;
         let newCode = code;
         if (!newCode) {
@@ -154,6 +206,7 @@ App.page('masters', {
           prices: table ? { car, truck } : null,
           next: hasNext ? { from: f.nextFrom, prices: { car: nc, truck: nt } } : null,
           active: f.active,
+          ...(isIns ? { recheckDays: days } : {}),
         });
         UI.toast(hasNext ? `「${name}」を保存しました。${fmtDate(f.nextFrom)}から新しい金額になります` : `「${name}」を保存しました`);
         return [];
@@ -219,12 +272,17 @@ App.page('masters', {
           ${YMS.radios('billing', c ? c.billing : 'each', [['each', '都度（作業が終わるたびに請求）'], ['monthly', '月末締め翌月末払い']])}
           <div data-billing-note></div>
         </div>
+        <div class="ms-block" data-basis ${c && c.billing === 'monthly' ? '' : 'hidden'}>
+          <div class="field-label">どの日付の月で請求するか</div>
+          ${YMS.radios('billBasis', (c && c.billBasis) || 'done', [['done', '作業の完了日'], ['ship', '船積日（船に積んだ月にまとめて請求）']])}
+        </div>
         <div class="ms-block ms-checks">
           ${YMS.checkbox('mgmtNo', c ? c.mgmtNo : false, '請求書に得意先の管理番号を載せる')}
           ${YMS.checkbox('bulk', c ? c.bulk : false, '入荷予定のファイル（Excel・CSV）がメールで届く')}
         </div>
         ${UI.field('メモ', `<textarea class="inp" name="note" rows="3" placeholder="例: 入金を確かめてから書類を渡す">${esc(c ? c.note || '' : '')}</textarea>`)}`,
       mount(el) {
+        el.querySelectorAll('input[name="billing"]').forEach((r) => r.addEventListener('change', () => { el.querySelector('[data-basis]').hidden = el.querySelector('input[name="billing"]:checked').value !== 'monthly'; }));
         if (!c) return;
         const box = el.querySelector('[data-billing-note]');
         const show = () => {
@@ -239,7 +297,8 @@ App.page('masters', {
         if (!name) errs.push('得意先の名前を入れてください。');
         if (name && YD.state.customers.some((x) => x.name === name && x.id !== id)) errs.push(`「${name}」はもう登録されています。`);
         if (errs.length) return errs;
-        YD.saveCustomer({ ...(c || {}), name, billing: f.billing, mgmtNo: f.mgmtNo, bulk: f.bulk, note: f.note.trim() });
+        if (id) YMS.mark(`cust:${id}`);
+        YD.saveCustomer({ ...(c || {}), name, billing: f.billing, billBasis: f.billing === 'monthly' ? f.billBasis : 'done', mgmtNo: f.mgmtNo, bulk: f.bulk, note: f.note.trim() });
         UI.toast(`得意先「${name}」を保存しました`);
         return [];
       },
@@ -255,9 +314,9 @@ App.page('masters', {
         const bal = YD.balanceOf(c.id);
         const overdue = YD.overdueOf(c.id).length;
         const inYard = YD.state.vehicles.filter((v) => v.customerId === c.id && v.status === 'in').length;
-        return `<tr>
+        return `<tr data-key="ms-cust-${esc(c.id)}" data-mark="cust:${esc(c.id)}">
           <td class="strong ms-name">${esc(c.name)}</td>
-          <td>${c.billing === 'monthly' ? UI.badge('月末締め翌月末払い', 'blue') : UI.badge('都度', 'orange')}</td>
+          <td>${c.billing === 'monthly' ? UI.badge('月末締め翌月末払い', 'blue') : UI.badge('都度', 'orange')}${c.billing === 'monthly' && c.billBasis === 'ship' ? '<div class="small muted">船積日の月で請求</div>' : ''}</td>
           <td>${c.mgmtNo ? UI.badge('載せる', 'teal') : '<span class="muted">—</span>'}</td>
           <td>${c.bulk ? UI.badge('届く', 'teal') : '<span class="muted">—</span>'}</td>
           <td class="ms-memo">${esc(c.note || '')}</td>
@@ -324,6 +383,7 @@ App.page('masters', {
         const same = prefix && YD.state.models.find((x) => x.id !== id && YS.norm(x.prefix) === YS.norm(prefix));
         if (same) errs.push(`車体番号の頭「${prefix}」は「${same.name}」で使っています。`);
         if (errs.length) return errs;
+        if (id) YMS.mark(`model:${id}`);
         YD.saveModel({ ...(m || {}), name, maker: f.maker.trim(), cls: f.cls, prefix });
         UI.toast(`車種「${name}」を保存しました`);
         return [];
@@ -337,7 +397,7 @@ App.page('masters', {
     render() {
       const counts = new Map();
       YD.state.vehicles.forEach((v) => { if (v.status === 'in') counts.set(v.modelId, (counts.get(v.modelId) || 0) + 1); });
-      const rows = YD.state.models.map((m) => `<tr>
+      const rows = YD.state.models.map((m) => `<tr data-key="ms-model-${esc(m.id)}" data-mark="model:${esc(m.id)}">
         <td class="strong nowrap">${esc(m.name)}</td><td class="nowrap">${esc(m.maker)}</td>
         <td>${m.cls === 'truck' ? UI.badge('トラック', 'purple') : UI.badge('乗用車', 'blue')}</td>
         <td><span class="chassis">${esc(m.prefix)}</span></td>

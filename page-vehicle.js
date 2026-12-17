@@ -57,6 +57,7 @@
       ['置き場所', place],
       ['搬入日', inDay],
       ['搬出日', outDay],
+      ...(v.status === 'out' || v.shipDate ? [['船積日', v.shipDate ? fmtDate(v.shipDate) : '<span class="muted">まだ決まっていません</span>']] : []),
       ['書類の車体番号', docBadge(v)],
     ];
     const acts = [UI.btn('情報を直す', { act: 'edit', icon: 'gear' })];
@@ -94,11 +95,13 @@
   // 「情報を直す」のダイアログは vehicle-edit.js（YVE.open）にある
 
   // ---- 検査タブ ----
-  function feeInfo(v) {
+  function feeInfo(v, picked = '') {
     const list = YD.inspectionsOf(v.id);
     const last = list[list.length - 1];
     const prevFail = !!(last && last.result === 'fail');
-    const code = prevFail ? 'REI' : 'EA';
+    // 指示中の検査があればその種類、無ければ選んだ種類（はじめは料金表のいちばん上の検査）
+    const planned = YD.worksOf(v.id).find((w) => w.status === 'todo' && w.itemCode !== 'REI' && YD.isInspection(w.itemCode));
+    const code = prevFail ? 'REI' : picked || (planned || YD.inspectionTypes()[0] || { code: 'EA' })[planned ? 'itemCode' : 'code'];
     const it = YD.item(code) || { name: code };
     const works = YD.worksOf(v.id);
     const todoW = works.find((w) => w.itemCode === code && w.status === 'todo');
@@ -106,6 +109,8 @@
     const label = todoW ? `指示中の「${todoW.name}」を完了にする` : `「${it.name}」（${yen(YD.priceFor(code, YD.cls(v)) || 0)}）を完了として作業に入れる`;
     return { list, prevFail, code, todoW, label, checked: todoW ? true : !chargedNoRecord };
   }
+
+  const daysHint = (code) => `不合格の日から${YD.recheckDays((YD.item(code) || {}).name)}日以内に再検査が必要になります。`;
 
   function inspectTab(v) {
     const fi = feeInfo(v);
@@ -118,7 +123,7 @@
       const left = rc.daysLeft < 0 ? `${-rc.daysLeft}<small>日過ぎています</small>` : rc.daysLeft === 0 ? '<small>今日まで</small>' : `<small>あと</small>${rc.daysLeft}<small>日</small>`;
       top = `<div class="vh-recheck ${tone}">
         <div><div class="vh-recheck-label">再検査の期限</div><div class="vh-recheck-date">${YU.fmtDateLong(rc.deadline)}（${YU.weekday(rc.deadline)}）</div>
-        <p class="small">最初の不合格（${fmtDate(rc.failDate)}・${esc(rc.reason)}）から30日以内に再検査が必要です。</p></div>
+        <p class="small">最初の不合格（${fmtDate(rc.failDate)}・${esc(rc.reason)}）から${rc.days}日以内に再検査が必要です（${esc(rc.type)}）。</p></div>
         <div class="vh-recheck-left">${left}</div>
       </div>`;
     } else if (last && last.result === 'pass') {
@@ -126,7 +131,7 @@
     } else if (!list.length) {
       top = '<div class="note">検査の記録はまだありません。</div>';
     }
-    const rows = list.slice().reverse().map((i) => `<tr class="${i.result === 'fail' ? 'danger' : ''}">
+    const rows = list.slice().reverse().map((i) => `<tr class="${i.result === 'fail' ? 'danger' : ''}" data-key="insp-${esc(i.id || `${i.date}-${i.type}`)}">
       <td class="nowrap">${fmtDate(i.date)}</td>
       <td>${esc(i.type)} ${i.recheck ? UI.badge('再検査', 'purple') : ''}</td>
       <td>${i.result === 'pass' ? UI.badge('合格', 'green') : UI.badge('不合格', 'red')}</td>
@@ -136,12 +141,13 @@
     const form = canRecord ? `<div data-ins>
         <div class="form-grid">
           ${UI.field('検査日', UI.input({ name: 'date', type: 'date', value: TODAY, attrs: { max: TODAY, id: 'vh-ins-date' } }))}
+          ${fi.prevFail ? '' : UI.field('検査の種類', UI.select({ name: 'insCode', value: fi.code, options: YD.inspectionTypes().map((it) => [it.code, it.name]) }))}
           <div class="field"><span class="field-label">結果</span><div class="vh-res">
             <label class="vh-res-ok"><input type="radio" name="result" value="pass" checked><span>合格</span></label>
             <label class="vh-res-ng"><input type="radio" name="result" value="fail"><span>不合格</span></label></div></div>
-          <div class="wide" data-reason hidden>${UI.field('不合格の理由', `<input class="inp" name="reason" id="vh-ins-reason" list="vh-reasons" placeholder="例: バンパーへこみ" autocomplete="off">`, '不合格の日から30日以内に再検査が必要になります。')}
+          <div class="wide" data-reason hidden>${UI.field('不合格の理由', `<input class="inp" name="reason" id="vh-ins-reason" list="vh-reasons" placeholder="例: バンパーへこみ" autocomplete="off">`, fi.prevFail ? '再検査の期限は、最初の不合格の日から数えます。' : `<span data-ins-days>${daysHint(fi.code)}</span>`)}
             <datalist id="vh-reasons">${REASONS.map((r) => `<option value="${esc(r)}">`).join('')}</datalist></div>
-          <div class="wide"><label class="check"><input type="checkbox" name="fee" ${fi.checked ? 'checked' : ''}> ${esc(fi.label)}</label></div>
+          <div class="wide"><label class="check"><input type="checkbox" name="fee" ${fi.checked ? 'checked' : ''}> <span data-ins-fee>${esc(fi.label)}</span></label></div>
         </div>
         <div data-ins-err></div>
         <div class="row vh-gap">${UI.btn(fi.prevFail ? '再検査の結果を記録する' : '検査の結果を記録する', { act: 'ins-save', kind: 'primary', icon: 'check' })}</div>
@@ -174,7 +180,7 @@
     const compare = `
       <div class="vh-compare">
         <div class="vh-cmp"><div class="vh-cmp-label">得意先から届いた番号</div><div class="vh-cmp-num">${diffHtml(v.chassis, v.docChassis)}</div></div>
-        <div class="vh-cmp-mid">${docBadge(v)}</div>
+        <div class="vh-cmp-mid"><span data-key="vh-docbadge" data-tz-pop>${docBadge(v)}</span></div>
         <div class="vh-cmp"><div class="vh-cmp-label">書類（輸出抹消）の番号</div><div class="vh-cmp-num">${v.docChassis ? diffHtml(v.docChassis, v.chassis) : '<span class="muted">まだ届いていません</span>'}</div></div>
       </div>
       ${ds === 'ng' ? `<div class="note note-red vh-gap">番号が違います（違う文字を赤で示しています）。書類の原本を見て、得意先から届いた番号が間違っていたら直してください。
@@ -187,7 +193,7 @@
         </div>
         <div data-read>${read ? readHtml(read) : ''}</div>
       </div>`;
-    const grid = photos.map((p, i) => `<figure class="vh-photo"><img src="${esc(p.url)}" alt="${esc(p.name)}"><figcaption>${esc(p.name)}</figcaption>
+    const grid = photos.map((p, i) => `<figure class="vh-photo" data-key="photo-${esc(p.url)}"><img src="${esc(p.url)}" alt="${esc(p.name)}"><figcaption>${esc(p.name)}</figcaption>
       <button type="button" class="icon-btn vh-photo-x" data-act="photo-remove" data-i="${i}" aria-label="${esc(p.name)} を外す">${UI.icon('close', 16)}</button></figure>`).join('');
     return `<div class="grid g-side">
       ${UI.card({ title: '車体番号を比べる', sub: '得意先から届いた番号と、書類（輸出抹消）の番号が同じか確かめます。0とO、1とIは同じ文字として比べます。', body: compare })}
@@ -214,6 +220,7 @@
     YD.inspectionsOf(v.id).forEach((i) => add(i.date, '', 'clock', `${i.type}${i.recheck ? '（再検査）' : ''} ${i.result === 'pass' ? '合格' : `不合格（${i.reason}）`}`));
     if (v.status === 'in' && v.outPlannedDate) add(v.outPlannedDate, '', 'shipOut', '搬出予定', null, true);
     add(v.outDate, '', 'shipOut', '搬出');
+    add(v.shipDate, '', 'shipOut', '船積', null, v.shipDate > TODAY);
     YD.state.log.filter((l) => v.chassis && l.text.includes(v.chassis)).forEach((l) => {
       const [d, t] = l.at.split(' ');
       add(d, t, 'list', l.text, l.staffId);
@@ -248,7 +255,7 @@
       const v = cur();
       const back = `<a class="btn btn-quiet vh-back" href="${esc(YV.lastListHash || '#/vehicles')}">← 車両をさがす</a>`;
       if (!v) return `${back}${UI.card({ body: UI.empty('この車は見つかりませんでした。「車両をさがす」から探し直してください。') })}`;
-      const todo = YD.worksOf(v.id).filter((w) => w.status === 'todo').length;
+      const todo = YD.worksOf(v.id).filter((w) => w.status === 'todo' && !YD.attached(w)).length;
       const photos = (st.photos.get(v.id) || []).length;
       const tabs = [['work', '作業', todo || null], ['inspect', '検査', YD.inspectionsOf(v.id).length || null], ['docs', '書類と写真', photos || null], ['history', '履歴']];
       let body = '';
@@ -271,6 +278,13 @@
         root.querySelector('[data-reason]').hidden = !fail;
         if (fail) root.querySelector('#vh-ins-reason').focus();
       }));
+      const insCode = root.querySelector('[data-ins] [name="insCode"]');
+      if (insCode) insCode.addEventListener('change', () => {
+        const fi = feeInfo(cur(), insCode.value);
+        root.querySelector('[data-ins-fee]').textContent = fi.label;
+        root.querySelector('[data-ins] [name="fee"]').checked = fi.checked;
+        root.querySelector('[data-ins-days]').textContent = daysHint(insCode.value);
+      });
       const docFile = root.querySelector('#vh-doc-file');
       if (docFile) docFile.addEventListener('change', async () => {
         const file = docFile.files[0];
@@ -338,10 +352,14 @@
         const errs = [];
         if (!f.date || f.date > TODAY) errs.push('検査日は今日までの日付を入れてください。');
         if (f.result === 'fail' && !String(f.reason || '').trim()) errs.push('不合格の理由を入れてください。');
-        if (errs.length) { err.innerHTML = `<div class="note note-red vh-gap">${errs.map(esc).join('<br>')}</div>`; return; }
-        const fi = feeInfo(v);
+        if (errs.length) {
+          err.innerHTML = `<div class="note note-red vh-gap">${errs.map(esc).join('<br>')}</div>`;
+          if (window.TZ) TZ.shake(err.firstElementChild);
+          return;
+        }
+        const fi = feeInfo(v, f.insCode);
         YD.batch(() => {
-          YD.addInspection(v.id, { date: f.date, result: f.result, reason: f.result === 'fail' ? String(f.reason).trim() : '' });
+          YD.addInspection(v.id, { date: f.date, result: f.result, reason: f.result === 'fail' ? String(f.reason).trim() : '', ...(fi.prevFail ? {} : { type: (YD.item(fi.code) || {}).name }) });
           if (f.fee) {
             if (fi.todoW) YD.completeWork(fi.todoW.id, { date: f.date });
             else {
@@ -354,7 +372,8 @@
           }
         });
         const rc = YD.recheck(v.id);
-        UI.toast(f.result === 'pass' ? '合格を記録しました' : `不合格を記録しました。再検査の期限は ${fmtDate(rc ? rc.deadline : YU.addDays(f.date, 30))} です`);
+        YV.stampAfter('[data-ins]', f.result === 'pass' ? '合格' : '不合格'); // 描き直しのあと、結果を入れた箱に判子を押す
+        UI.toast(f.result === 'pass' ? '合格を記録しました' : `不合格を記録しました。再検査の期限は ${fmtDate(rc ? rc.deadline : YU.addDays(f.date, YD.recheckDays((YD.item(fi.code) || {}).name)))} です`);
       },
       'doc-save'(el, ev, root) {
         const v = cur();

@@ -43,13 +43,14 @@ window.YVE = (() => {
     const ms = mgmtState(cust, v.mgmtNo);
     const yard = v.status === 'in';
     return `<div class="form-grid ve-grid">
-      <div>${UI.field('得意先', UI.select({ name: 'customerId', value: v.customerId, options: custs }))}
+      <div class="ve-half">${UI.field('得意先', UI.select({ name: 'customerId', value: v.customerId, options: custs }))}
         <div class="ve-cust" data-ve-cust>${custBadges(cust)}</div></div>
-      <div>${UI.field('管理番号', `<div class="ve-mgmt">${UI.input({ name: 'mgmtNo', value: v.mgmtNo })}<button type="button" class="pd-chip ve-prefix" data-ve-prefix hidden></button></div>`)}
+      <div class="ve-half">${UI.field('管理番号', `<div class="ve-mgmt">${UI.input({ name: 'mgmtNo', value: v.mgmtNo })}<button type="button" class="pd-chip ve-prefix" data-ve-prefix hidden></button></div>`)}
         <p class="ve-mgmt-state is-${ms.tone}" data-ve-mgmt>${ms.tone === 'ok' ? UI.icon('check', 14) : ''}<span>${esc(ms.text)}</span></p></div>
       <div class="wide">${YV.modelField(v.modelId)}</div>
       ${yard ? `<div class="ve-yardonly" data-ve-yard>${UI.field('置き場所', `<select class="sel" name="location">${YV.locOptions(v.location, { cls: YD.cls(v), blank: '未定' })}</select>`)}</div>
         <div class="ve-yardonly ve-outdate" data-ve-yard>${UI.field('搬出予定日', `<div class="ve-daterow">${UI.input({ name: 'outPlannedDate', type: 'date', value: v.outPlannedDate || '' })}${dateChips(v.outPlannedDate || '')}</div>`)}</div>` : ''}
+      ${v.status === 'out' ? `<div class="ve-half">${UI.field('船積日', UI.input({ name: 'shipDate', type: 'date', value: v.shipDate || '' }), '船積日で締める得意先は、この日付の月の請求書に載ります。')}</div>` : ''}
       ${v.status !== 'out' ? `<div class="wide">${YPD.switchbox('onsite', onsite, '出張作業（車は預からず、出張先で作業する）')}</div>
         <div class="wide ve-rise" data-onsite ${onsite ? '' : 'hidden'}>${UI.field('出張先', UI.input({ name: 'onsitePlace', value: v.onsitePlace, placeholder: '例: 得意先の敷地内' }))}</div>` : ''}
       <div class="wide">${UI.field('メモ', `<textarea class="inp" name="memo" rows="3">${esc(v.memo)}</textarea>`)}</div>
@@ -80,6 +81,7 @@ window.YVE = (() => {
       add('loc', '置き場所', v.location || '未定', f.location || '未定');
       add('out', '搬出予定日', v.outPlannedDate ? fmtDate(v.outPlannedDate) : 'なし', f.outPlannedDate ? fmtDate(f.outPlannedDate) : 'なし');
     }
+    if (v.status === 'out') add('ship', '船積日', v.shipDate ? fmtDate(v.shipDate) : 'なし', f.shipDate ? fmtDate(f.shipDate) : 'なし');
     const place = (on, p) => (on ? `出張（${String(p || '').trim() || '出張先はまだ'}）` : '預かる');
     add('onsite', '預かり方', place(onsiteBefore, v.onsitePlace), place(onsiteAfter, f.onsitePlace));
     if (onsiteAfter && !onsiteBefore && v.status === 'in') out.push({ key: 'yardoff', label: '置き場所・搬出予定日', before: v.location || '未定', after: '外れます（出張のため）' });
@@ -131,7 +133,10 @@ window.YVE = (() => {
       // 新しく並んだ行だけ弾ませる（打つたびに全部は動かさない）
       list.forEach((c) => { if (!shown.has(c.key)) pop(chgBox.querySelector(`[data-chg="${c.key}"]`)); });
       shown = keys;
-      if (saveBtn) saveBtn.textContent = list.length ? `保存する（${list.length}か所）` : '保存する';
+      if (saveBtn) {
+        const label = list.length ? `保存する（${list.length}か所）` : '保存する';
+        if (saveBtn.textContent !== label) { saveBtn.textContent = label; if (list.length) pop(saveBtn); } // 変える所の数が変わったら、ボタンが小さく弾む
+      }
     };
     const paintAll = () => { paintPrefix(); paintMgmt(); paintDates(); paintChanges(); };
 
@@ -189,6 +194,7 @@ window.YVE = (() => {
             if (m.error) errs.push(m.error);
             if (cust && cust.mgmtNo && !String(f.mgmtNo).trim()) errs.push(`${cust.name} は請求書に管理番号が必要です。管理番号を入れてください。`);
             if (f.onsite && !String(f.onsitePlace || '').trim()) errs.push('出張先を入れてください。');
+            if (v.status === 'out' && f.shipDate && v.outDate && f.shipDate < v.outDate) errs.push(`船積日は、搬出日（${fmtDate(v.outDate)}）かそれより後の日付を入れてください。`);
             if (errs.length) {
               el.querySelector('[data-err]').innerHTML = `<div class="note note-red vh-gap">${errs.map(esc).join('<br>')}</div>`;
               if (window.TZ) TZ.shake(el.querySelector('[data-err] .note'));
@@ -197,6 +203,7 @@ window.YVE = (() => {
             if (!changes(v, el).length) { UI.toast('変えた所はありません'); return true; }
             const patch = { customerId: f.customerId, modelId: YV.commitModel(m), mgmtNo: String(f.mgmtNo).trim(), memo: String(f.memo || '').trim() };
             if (v.status === 'in') { patch.location = f.location || ''; patch.outPlannedDate = f.outPlannedDate || null; }
+            if (v.status === 'out') patch.shipDate = f.shipDate || null;
             if (v.status !== 'out') {
               if (f.onsite) {
                 Object.assign(patch, { kind: 'onsite', status: 'onsite', onsitePlace: String(f.onsitePlace).trim(), location: '', outPlannedDate: null });

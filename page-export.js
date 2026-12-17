@@ -115,8 +115,8 @@
         <section class="card flush mn-gap16">
           <div class="card-head">
             <div>
-              <h2>${esc(KINDS.find(([v]) => v === ui.kind)[1])}（${YU.num(data.rows.length)}行）</h2>
-              <p class="card-sub">${periodText}${ui.cust ? `・${esc(custName(ui.cust))}` : ''}${sum !== null ? `・金額の合計 ${YU.yen(sum)}${ui.kind === 'works' ? '（税抜）' : '（税込）'}` : ''}。下の表は先頭の${Math.min(20, data.rows.length)}行です。</p>
+              <h2>${esc(KINDS.find(([v]) => v === ui.kind)[1])}（<span data-key="ex-rows" data-tz-pop>${YU.num(data.rows.length)}</span>行）</h2>
+              <p class="card-sub">${periodText}${ui.cust ? `・${esc(custName(ui.cust))}` : ''}${sum !== null ? `・金額の合計 <span class="mn-num" data-key="ex-sum" data-tz-pop>${YU.yen(sum)}</span>${ui.kind === 'works' ? '（税抜）' : '（税込）'}` : ''}。下の表は先頭の${Math.min(20, data.rows.length)}行です。</p>
             </div>
             <div class="card-actions">${UI.btn('CSV で保存（Excel で開けます）', { act: 'csv', kind: 'primary', icon: 'export', attrs: { disabled: !data.rows.length } })}</div>
           </div>
@@ -152,6 +152,9 @@
         const name = `${data.file}_${periodName(data.r)}${cust}.csv`.replace(/[\\/:*?"<>|]/g, '');
         const res = YX.csv(name, [data.head, ...data.rows]);
         UI.toast(`${res.name} を保存しました（${YU.num(data.rows.length)}行）`);
+        // 保存した一覧の見出しが、一度だけ薄い緑に光る
+        const head = document.querySelector('#main .page > .card.flush > .card-head');
+        if (head && window.TZ) TZ.flash(head);
       },
     },
   });

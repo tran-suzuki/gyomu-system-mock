@@ -5,6 +5,7 @@
 //   YMoney.dueDateOf(type, 請求日)     支払期限（月末締め = 翌月末 / 都度 = 7日後。issueInvoice と同じ）
 //   YMoney.typeBadge(type)            「都度」「月末締め」の札
 //   YMoney.typeLabel(type)            '都度払い' | '月末締め'
+//   YMoney.typeMark(type)             一覧の行で使う、色の付かない小さな文字の '都度' | '月末締め'（札にしない）
 //   YMoney.monthLabel(ym)             '11月分（11/1〜11/30）'
 //   YMoney.periodText(inv)            '2026年11月1日〜2026年11月30日'（月末締めのときだけ。ほかは ''）
 //   YMoney.groups(works)              明細を車ごとにまとめる → [{ vehicle, chassis, mgmtNo, model, rows: [...] }]
@@ -16,6 +17,8 @@
 //   YMoney.removePaymentDialog(inv, i) 記録した入金（inv.payments の i 件目）を確かめてから取り消す
 //   YMoney.statusLabel(inv)           '入金済' | '期限切れ' | '一部入金' | '未入金'（札と同じ言葉）
 //   YMoney.slash(ymd)                 '2026/11/26'（CSV 用。Excel が日付として読める形）
+//   YMoney.mark(key) / flashMarked(root)  記録した行を、描き直したあとの画面で一度だけ光らせる（行に data-mark="key"）
+//   YMoney.markKey(invId, i)          入金 i 件目の行の key（請求書の画面・入金の消し込みの両方で同じ）
 window.YMoney = (() => {
   const { esc, yen, num, fmtDate, fmtDateLong } = YU;
   const TAX_RATE = 0.1;
@@ -24,8 +27,13 @@ window.YMoney = (() => {
   const dueDateOf = (type, issueDate) => (type === 'monthly'
     ? YU.monthEnd(YU.addDays(YU.monthEnd(issueDate), 1))
     : YU.addDays(issueDate, 7));
+  // 請求する月を船積日で決めた請求書か
+  const byShip = (inv) => inv.type === 'monthly' && inv.basis === 'ship';
+  const shipText = (inv, g) => (byShip(inv) && g.vehicle.shipDate ? `船積 ${fmtDate(g.vehicle.shipDate)}` : '');
   const typeLabel = (type) => (type === 'monthly' ? '月末締め' : '都度払い');
   const typeBadge = (type) => (type === 'monthly' ? UI.badge('月末締め', 'blue') : UI.badge('都度', 'orange'));
+  // 一覧の1行ごとに色付きの札を並べると、状態の札（入金済・期限切れ）が埋もれる。種別は文字だけにする
+  const typeMark = (type) => `<span class="mn-type">${esc(typeLabel(type))}</span>`;
   const slash = (ymd) => (ymd ? String(ymd).replace(/-/g, '/') : '');
 
   function monthLabel(ym) {
@@ -76,7 +84,7 @@ window.YMoney = (() => {
     const gs = groups(worksOf(inv));
     const body = gs.map((g) => g.rows.map((r, i) => `
       <tr>
-        ${i === 0 ? `<td rowspan="${g.rows.length}" class="inv-car">${UI.chassis(g.chassis)}<div class="inv-model">${esc(g.model)}</div></td>
+        ${i === 0 ? `<td rowspan="${g.rows.length}" class="inv-car">${UI.chassis(g.chassis)}<div class="inv-model">${esc(g.model)}${shipText(inv, g) ? `<br>${esc(shipText(inv, g))}` : ''}</div></td>
         ${showMgmt ? `<td rowspan="${g.rows.length}" class="nowrap">${esc(g.mgmtNo) || '<span class="muted">（なし）</span>'}</td>` : ''}` : ''}
         <td>${esc(r.name)}</td>
         <td class="nowrap">${fmtDate(r.doneDate)}</td>
@@ -99,7 +107,7 @@ window.YMoney = (() => {
           <div class="inv-to">
             <div class="inv-to-name">${esc(c.name)} 御中</div>
             <p>下記のとおりご請求申し上げます。</p>
-            ${period ? `<p class="inv-period">対象期間　${period}（${esc(typeLabel(inv.type))}）</p>` : ''}
+            ${period ? `<p class="inv-period">対象期間　${period}（${esc(typeLabel(inv.type))}${byShip(inv) ? '・船積日' : ''}）</p>` : ''}
             <div class="inv-amount"><span>ご請求金額（税込）</span><strong>${yen(inv.total)}</strong></div>
           </div>
           <div class="inv-from">
@@ -131,6 +139,44 @@ window.YMoney = (() => {
       </article>`;
   }
 
+  // ---- 記録した行を光らせる・残りが0円になったら判子を押す ----
+  // 状態（入金）は先に確定し、動きは見た目だけ。描き直しは入金の記録と同時に起きるので、記録の前に印を付ける
+  let marked = '';
+  const markKey = (invId, i) => `pay:${invId}:${i}`;
+  function mark(key) {
+    marked = key;
+    window.setTimeout(() => { if (marked === key) marked = ''; }, 1500);
+  }
+  function flashMarked(root) {
+    if (!marked || !window.TZ) return;
+    const key = marked;
+    marked = '';
+    const el = root.querySelector(`[data-mark="${CSS.escape(key)}"]`);
+    if (el) TZ.flash(el);
+  }
+
+  // 入金で残りが0円になった請求書に、判子を一度だけ押す（区切りの合図。毎回の入金には出さない）。
+  // 押した行は描き直しで消えるので、押す前の位置に画面とは別の枠を置き、判子を見せてから薄く消す。印刷には出ない
+  function paidAnchor(invId) {
+    const el = document.querySelector(`#main .mn-pay-tbl tr[data-go="#/invoice/${CSS.escape(invId)}"], #main .inv-paper`);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (!r.width || r.bottom < 0 || r.top > window.innerHeight) return null;
+    const paper = el.classList.contains('inv-paper');
+    const top = paper ? Math.min(Math.max(r.top + 12, 72), window.innerHeight - 160) : r.top;
+    return { left: r.left, top, width: r.width, height: paper ? 140 : r.height };
+  }
+  function stampPaid(rect) {
+    if (!rect || !window.TZ || TZ.reduced()) return;
+    const host = document.createElement('div');
+    host.className = 'mn-stamp-host';
+    Object.assign(host.style, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    document.body.appendChild(host);
+    TZ.stamp(host, '入金済');
+    window.setTimeout(() => host.classList.add('is-leaving'), 1000);
+    window.setTimeout(() => host.remove(), 1000 + TZ.ms('--tz-t-exit', 220) + 80);
+  }
+
   // ---- PDF ----
   function doc(inv) {
     const c = YD.customer(inv.customerId) || { name: '' };
@@ -138,7 +184,7 @@ window.YMoney = (() => {
     const showMgmt = !!c.mgmtNo;
     const rows = [];
     groups(worksOf(inv)).forEach((g) => g.rows.forEach((r) => {
-      const cells = [g.chassis];
+      const cells = [shipText(inv, g) ? `${g.chassis}\n${shipText(inv, g)}` : g.chassis];
       if (showMgmt) cells.push(g.mgmtNo);
       cells.push(r.name, fmtDate(r.doneDate), `${num(r.qty)}${r.unit}`, num(r.unitPrice), num(r.amount));
       rows.push(cells);
@@ -148,7 +194,7 @@ window.YMoney = (() => {
     const widths = showMgmt ? [2.4, 1.6, 3.2, 1.5, 1.0, 1.8, 1.9] : [2.6, 3.6, 1.6, 1.0, 1.8, 1.9];
     const period = periodText(inv);
     const meta = [['請求番号', inv.no], ['発行日', fmtDateLong(inv.issueDate)], ['支払期限', fmtDateLong(inv.dueDate)]];
-    if (period) meta.push(['対象期間', `${period}（${typeLabel(inv.type)}）`]);
+    if (period) meta.push(['対象期間', `${period}（${typeLabel(inv.type)}${byShip(inv) ? '・船積日' : ''}）`]);
     meta.push(['ご請求金額', `${yen(inv.total)}（税込）`]);
     return {
       title: '請求書',
@@ -217,8 +263,11 @@ window.YMoney = (() => {
             if (!/^\d{4}-\d{2}-\d{2}$/.test(f.payDate || '')) return fail('入金日を入れてください。');
             if (!Number.isInteger(amount) || amount <= 0) return fail('金額を1円以上の整数で入れてください。');
             if (amount > st.balance) return fail(`残り（${yen(st.balance)}）より多い金額です。何枚かの請求書の分がまとめて入金されたときは、「入金の消し込み」の「まとめて入金」を使ってください。`);
-            YD.addPayment(inv.id, { date: f.payDate, amount, memo: (f.payMemo || '').trim() });
             const left = st.balance - amount;
+            const anchor = left === 0 ? paidAnchor(inv.id) : null;
+            mark(markKey(inv.id, inv.payments.length));
+            YD.addPayment(inv.id, { date: f.payDate, amount, memo: (f.payMemo || '').trim() });
+            stampPaid(anchor);
             UI.toast(left > 0 ? `${yen(amount)} の入金を記録しました（残り ${yen(left)}）` : `入金を記録しました。No.${inv.no} は入金済みです`);
             return undefined;
           },
@@ -245,7 +294,7 @@ window.YMoney = (() => {
   }
 
   return {
-    TAX_RATE, taxOf, dueDateOf, typeLabel, typeBadge, monthLabel, periodText, statusLabel, slash,
+    TAX_RATE, taxOf, dueDateOf, typeLabel, typeBadge, typeMark, markKey, mark, flashMarked, monthLabel, periodText, statusLabel, slash,
     groups, worksOf, paper, doc, fileName, savePdf, paymentDialog, removePaymentDialog,
   };
 })();

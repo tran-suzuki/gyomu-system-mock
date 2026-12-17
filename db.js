@@ -10,7 +10,13 @@
 //   YD.worksOf(vehicleId) / inspectionsOf(vehicleId) / invoicesOf(customerId)
 //   YD.priceFor(code, cls, date)     料金表の単価（料金表に無い作業は null）
 //   YD.checkAmount(code, cls, unitPrice, qty)  いつもの金額から大きく外れていないか
-//   YD.recheck(vehicleId)            再検査の期限 { deadline, daysLeft, reason, failDate } か null
+//   YD.recheck(vehicleId)            再検査の期限 { deadline, daysLeft, reason, failDate, type, days } か null（days は期限の日数）
+//   YD.isInspection(code)            検査の作業か（料金表の分類が「検査」）
+//   YD.inspectionTypes()             初回の検査の種類（再検査を除く、使っているもの）
+//   YD.recheckDays(type)             その検査で不合格になったとき、何日以内に再検査が必要か
+//   YD.billDate(work, basis?)        請求する月を決める日付（得意先の決まりで完了日か船積日。決まっていなければ ''）
+//   YD.partsOf(workId)               工賃の作業といっしょに入れた部品代
+//   YD.attached(work)                工賃の行にまとめて見せる部品代か（件数にも数えない） / attachedOf(work) その一覧 / fullAmount(work) 工賃＋部品代
 //   YD.recheckList()                 期限が来ていない再検査の一覧（期限の近い順）
 //   YD.unbilled(customerId?)         完了していて、まだ請求書に載っていない作業
 //   YD.invoiceStatus(inv)            { paid, balance, status: 'paid'|'partial'|'unpaid', overdue }
@@ -21,7 +27,7 @@
 //   addVehicle(fields) / updateVehicle(id, patch) / updateVehicles(ids, patch, logText) / arrive(id, {date, location})
 //   undoShipOut(id, {location}) / removeVehicle(id)（請求書に載った作業がある車は消せない）
 //   shipOut(ids, {date, addTransport}) / addWork(vehicleId, fields) / updateWork(id, patch)
-//   completeWork(id, {date, staffId}) / reopenWork(id) / removeWork(id)
+//   completeWork(id, {date, staffId}) / reopenWork(id) / removeWork(id)（工賃を変えると、セットの部品代もいっしょに変わる）
 //   addInspection(vehicleId, {date, result, reason}) / issueInvoice({customerId, workIds, type, periodFrom, periodTo})
 //   cancelInvoice(id) / addPayment(invoiceId, {date, amount, memo}) / removePayment(invoiceId, index)
 //   updateWork は請求書に載った作業を変えない（false を返す）
@@ -42,7 +48,7 @@ window.YD = (() => {
       const raw = window.localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.version === 1) return parsed;
+        if (parsed && parsed.version === 2) return parsed; // 前の形で保存した内容は読まず、最初の状態から始める
       }
     } catch (err) {
       console.warn('保存した内容を読み込めませんでした。最初の状態で表示します。', err);
@@ -159,6 +165,29 @@ window.YD = (() => {
     return { ok: warnings.length === 0, warnings, median: med, count: past.length };
   }
 
+  // ---- 検査の種類と、再検査の期限 ----
+  const isInspection = (code) => (item(code) || {}).cat === '検査';
+  const inspectionTypes = () => state.items.filter((it) => it.cat === '検査' && it.code !== 'REI' && it.active !== false);
+  function recheckDays(type) {
+    const it = state.items.find((x) => x.cat === '検査' && x.name === type);
+    return (it && it.recheckDays) || 30;
+  }
+  // ---- 請求する月を決める日付 ----
+  function billDate(w, basis) {
+    const v = vehicle(w.vehicleId) || {};
+    const b = basis || (customer(v.customerId) || {}).billBasis || 'done';
+    return (b === 'ship' ? v.shipDate : w.doneDate) || '';
+  }
+  const partsOf = (workId) => state.works.filter((w) => w.partOf === workId);
+  // 部品代が工賃と同じ状態（指示中・完了・同じ請求書）なら、一覧では工賃の行にまとめて見せる
+  function attached(w) {
+    if (!w.partOf) return false;
+    const p = work(w.partOf);
+    return Boolean(p) && p.status === w.status && (p.invoiceId || null) === (w.invoiceId || null);
+  }
+  const attachedOf = (w) => partsOf(w.id).filter(attached);
+  const fullAmount = (w) => w.amount + attachedOf(w).reduce((t, p) => t + p.amount, 0);
+
   function recheck(vehicleId) {
     const v = vehicle(vehicleId);
     if (!v || !(v.status === 'in' || v.status === 'onsite')) return null;
@@ -169,8 +198,11 @@ window.YD = (() => {
     // 期限は最初に不合格になった日から数える
     let firstFail = last;
     for (let i = list.length - 1; i >= 0 && list[i].result === 'fail'; i -= 1) firstFail = list[i];
-    const deadline = firstFail.deadline || YU.addDays(firstFail.date, 30);
-    return { deadline, daysLeft: YU.diffDays(YU.TODAY, deadline), reason: last.reason, failDate: firstFail.date, inspectionId: last.id };
+    const deadline = firstFail.deadline || YU.addDays(firstFail.date, recheckDays(firstFail.type));
+    return {
+      deadline, daysLeft: YU.diffDays(YU.TODAY, deadline), reason: last.reason, failDate: firstFail.date, inspectionId: last.id,
+      type: firstFail.type, days: YU.diffDays(firstFail.date, deadline),
+    };
   }
   function recheckList() {
     return state.vehicles
@@ -224,7 +256,7 @@ window.YD = (() => {
     const { id, seq } = nextId('vehicle', 'V', 4);
     const v = {
       id, customerId: '', chassis: '', modelId: '', mgmtNo: '', kind: 'yard', status: 'planned',
-      plannedDate: null, inDate: null, outDate: null, outPlannedDate: null, location: '', docChassis: '',
+      plannedDate: null, inDate: null, outDate: null, outPlannedDate: null, shipDate: null, location: '', docChassis: '',
       source: 'manual', onsitePlace: '', memo: '', ...fields,
     };
     commit({ ...state, vehicles: [...state.vehicles, v], seq }, `${v.chassis} を登録しました`);
@@ -244,7 +276,7 @@ window.YD = (() => {
     const v = vehicle(id);
     if (!v || v.status !== 'out') return false;
     const works = state.works.filter((w) => !(w.vehicleId === id && w.itemCode === 'TRP' && w.doneDate === v.outDate && !w.invoiceId && !w.assigneeId));
-    commit({ ...state, works, vehicles: replace(state.vehicles, id, { status: 'in', outDate: null, location }) }, `${v.chassis} の搬出を取り消しました`);
+    commit({ ...state, works, vehicles: replace(state.vehicles, id, { status: 'in', outDate: null, shipDate: null, location }) }, `${v.chassis} の搬出を取り消しました`);
     return true;
   }
   // 間違えて登録した車を消す。請求書に載った作業がある車は消せない
@@ -263,7 +295,7 @@ window.YD = (() => {
     const v = vehicle(id);
     commit({ ...state, vehicles: replace(state.vehicles, id, { status: 'in', inDate: date, location }) }, `${v.chassis} が搬入されました（${location || '置き場所未定'}）`);
   }
-  function shipOut(ids, { date = YU.TODAY, addTransport = true } = {}) {
+  function shipOut(ids, { date = YU.TODAY, addTransport = true, shipDate = null } = {}) {
     let { works, seq } = state;
     const set = new Set(ids);
     if (addTransport) {
@@ -276,11 +308,11 @@ window.YD = (() => {
         const unitPrice = priceFor('TRP', cls(v), date) || 0;
         works = [...works, {
           id: `W${String(n).padStart(5, '0')}`, vehicleId: vid, itemCode: 'TRP', name: item('TRP').name, qty: 1, unitPrice, amount: unitPrice,
-          status: 'done', instructedDate: date, doneDate: date, dueDate: null, assigneeId: null, note: '', invoiceId: null,
+          status: 'done', instructedDate: date, doneDate: date, dueDate: null, assigneeId: null, note: '', partOf: null, invoiceId: null,
         }];
       });
     }
-    const vehicles = state.vehicles.map((v) => (set.has(v.id) ? { ...v, status: 'out', outDate: date, location: '' } : v));
+    const vehicles = state.vehicles.map((v) => (set.has(v.id) ? { ...v, status: 'out', outDate: date, location: '', shipDate: shipDate || v.shipDate || null } : v));
     commit({ ...state, vehicles, works, seq }, `${ids.length}台を搬出しました`);
   }
   function addWork(vehicleId, fields) {
@@ -292,7 +324,7 @@ window.YD = (() => {
       id, vehicleId, itemCode: fields.itemCode, name: fields.name || (it ? it.name : ''), qty, unitPrice, amount: qty * unitPrice,
       status: fields.status || 'todo', instructedDate: fields.instructedDate || YU.TODAY,
       doneDate: fields.status === 'done' ? (fields.doneDate || YU.TODAY) : null,
-      dueDate: fields.dueDate || YU.TODAY, assigneeId: fields.assigneeId || null, note: fields.note || '', invoiceId: null,
+      dueDate: fields.dueDate || YU.TODAY, assigneeId: fields.assigneeId || null, note: fields.note || '', partOf: fields.partOf || null, invoiceId: null,
     };
     const v = vehicle(vehicleId);
     commit({ ...state, works: [...state.works, w], seq }, `${v ? v.chassis : ''} に「${w.name}」を入れました`);
@@ -309,40 +341,45 @@ window.YD = (() => {
   }
   function completeWork(id, { date = YU.TODAY, staffId } = {}) {
     const w = work(id);
-    if (!w) return;
+    if (!w || w.status === 'done') return;
     const v = vehicle(w.vehicleId);
+    const who = staffId || w.assigneeId || meId;
+    // 工賃の作業を終えたら、セットの部品代も同じ日に完了にする
+    const set = new Set([id, ...partsOf(id).filter((p) => p.status === 'todo').map((p) => p.id)]);
     commit({
       ...state,
-      works: replace(state.works, id, { status: 'done', doneDate: date, assigneeId: staffId || w.assigneeId || meId }),
+      works: state.works.map((x) => (set.has(x.id) ? { ...x, status: 'done', doneDate: date, assigneeId: who } : x)),
     }, `${v ? v.chassis : ''} の「${w.name}」を完了にしました`);
   }
   function reopenWork(id) {
     const w = work(id);
     if (!w || w.invoiceId) return;
-    commit({ ...state, works: replace(state.works, id, { status: 'todo', doneDate: null }) }, `「${w.name}」を未完了に戻しました`);
+    const set = new Set([id, ...partsOf(id).filter((p) => !p.invoiceId).map((p) => p.id)]);
+    commit({ ...state, works: state.works.map((x) => (set.has(x.id) ? { ...x, status: 'todo', doneDate: null } : x)) }, `「${w.name}」を未完了に戻しました`);
   }
   function removeWork(id) {
     const w = work(id);
     if (!w || w.invoiceId) return;
-    commit({ ...state, works: state.works.filter((x) => x.id !== id) }, `「${w.name}」を取り消しました`);
+    const set = new Set([id, ...partsOf(id).filter((p) => !p.invoiceId).map((p) => p.id)]);
+    commit({ ...state, works: state.works.filter((x) => !set.has(x.id)) }, `「${w.name}」を取り消しました`);
   }
   function addInspection(vehicleId, { date = YU.TODAY, result, reason = '', type = 'EA検査' }) {
     const { id, seq } = nextId('inspection', 'I', 4);
     const prev = inspectionsOf(vehicleId);
     const recheckFlag = prev.length > 0 && prev[prev.length - 1].result === 'fail';
-    const ins = { id, vehicleId, type, date, result, reason, recheck: recheckFlag, deadline: result === 'fail' && !recheckFlag ? YU.addDays(date, 30) : undefined };
+    const ins = { id, vehicleId, type, date, result, reason, recheck: recheckFlag, deadline: result === 'fail' && !recheckFlag ? YU.addDays(date, recheckDays(type)) : undefined };
     const v = vehicle(vehicleId);
     commit({ ...state, inspections: [...state.inspections, ins], seq }, `${v ? v.chassis : ''} の${type}を「${result === 'pass' ? '合格' : '不合格'}」で記録しました`);
     return ins;
   }
-  function issueInvoice({ customerId, workIds, type, periodFrom = null, periodTo = null, issueDate = YU.TODAY }) {
+  function issueInvoice({ customerId, workIds, type, periodFrom = null, periodTo = null, issueDate = YU.TODAY, basis = 'done' }) {
     const { id, seq } = nextId('invoice', 'INV', 4);
     const list = workIds.map(work).filter((w) => w && !w.invoiceId);
     const subtotal = list.reduce((s, w) => s + w.amount, 0);
     const tax = Math.floor(subtotal * 0.1);
     const dueDate = type === 'monthly' ? YU.monthEnd(YU.addDays(YU.monthEnd(issueDate), 1)) : YU.addDays(issueDate, 7);
     const no = `${issueDate.slice(2, 4)}${issueDate.slice(5, 7)}-${id.slice(3)}`;
-    const inv = { id, no, customerId, type, issueDate, dueDate, periodFrom, periodTo, workIds: list.map((w) => w.id), subtotal, tax, total: subtotal + tax, payments: [] };
+    const inv = { id, no, customerId, type, basis, issueDate, dueDate, periodFrom, periodTo, workIds: list.map((w) => w.id), subtotal, tax, total: subtotal + tax, payments: [] };
     const ids = new Set(inv.workIds);
     const c = customer(customerId);
     commit({
@@ -386,7 +423,7 @@ window.YD = (() => {
       const n = (seq.vehicle || 0) + 1;
       seq = { ...seq, vehicle: n };
       return {
-        id: `V${String(n).padStart(4, '0')}`, kind: 'yard', status: 'planned', inDate: null, outDate: null, outPlannedDate: null,
+        id: `V${String(n).padStart(4, '0')}`, kind: 'yard', status: 'planned', inDate: null, outDate: null, outPlannedDate: null, shipDate: null,
         location: '', docChassis: '', source: 'file', onsitePlace: '', memo: '', mgmtNo: '', ...row,
       };
     });
@@ -409,7 +446,7 @@ window.YD = (() => {
       return customer(c.id);
     }
     const { id, seq } = nextId('customer', 'C', 2);
-    const added = { mgmtNo: false, bulk: false, billing: 'each', ...c, id };
+    const added = { mgmtNo: false, bulk: false, billing: 'each', billBasis: 'done', ...c, id };
     commit({ ...state, customers: [...state.customers, added], seq }, `得意先「${c.name}」を追加しました`);
     return added;
   }
@@ -462,7 +499,7 @@ window.YD = (() => {
   return {
     get state() { return state; },
     customer, vehicle, model, item, staff, invoice, work, me, cls, clsLabel, maker, modelName,
-    worksOf, inspectionsOf, invoicesOf, priceFor, median, checkAmount, recheck, recheckList,
+    worksOf, inspectionsOf, invoicesOf, isInspection, inspectionTypes, recheckDays, billDate, partsOf, attached, attachedOf, fullAmount, priceFor, median, checkAmount, recheck, recheckList,
     unbilled, invoiceStatus, balanceOf, overdueOf, locationsAll,
     addVehicle, updateVehicle, updateVehicles, undoShipOut, removeVehicle, arrive, shipOut, addWork, updateWork, completeWork, reopenWork, removeWork,
     addInspection, issueInvoice, cancelInvoice, addPayment, removePayment, importPlanned,

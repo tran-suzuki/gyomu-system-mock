@@ -13,6 +13,9 @@
 //   YV.addWorkDialog(v)                      作業を入れるダイアログ
 window.YV = Object.assign(window.YV || {}, (() => {
   const { esc, yen, fmtDate, TODAY } = YU;
+  // 手ざわり（tezawari）：結果を見せる小さな動き。動きを減らす設定のときは TZ 側で何もしない
+  const pop = (el) => { if (el && window.TZ) TZ.pop(el); };
+  const shake = (el) => { if (el && window.TZ) TZ.shake(el); };
 
   // ---- 置き場所 ----
   const rowNo = (code) => Number(String(code).split('-')[1] || 0);
@@ -73,7 +76,7 @@ window.YV = Object.assign(window.YV || {}, (() => {
             <label class="check"><input type="radio" name="mode" value="same" checked> すべて同じ区画に入れる</label>
             <label class="check"><input type="radio" name="mode" value="auto"> 空いている区画に順に入れる</label></div>` : ''}
           <div data-same>
-            ${UI.field('置き場所', `<select class="sel" name="loc">${locOptions(current || suggestLocation(cls), { cls, blank })}</select>`, cls === 'truck' ? 'トラックは奥（E・F エリア）の空きを先に出しています。' : '空きのある区画を先に出しています。')}
+            ${UI.field('置き場所（ロケーション番号）', `<select class="sel" name="loc">${locOptions(current || suggestLocation(cls), { cls, blank })}</select>`, cls === 'truck' ? 'トラックは奥（E・F エリア）の空きを先に出しています。' : '空きのある区画を先に出しています。')}
             <p class="small vh-capmsg" data-cap></p>
           </div>
           ${plan ? `<div data-auto hidden><p class="small muted">空きのある区画に、上から順に入れます。</p><ul class="list-plain vh-plan">${planRows}</ul></div>` : ''}`,
@@ -84,12 +87,15 @@ window.YV = Object.assign(window.YV || {}, (() => {
         mount(el) {
           const sel = el.querySelector('select[name="loc"]');
           const cap = el.querySelector('[data-cap]');
+          let wasOver = false;
           const showCap = () => {
             const l = YD.locationsAll().find((x) => x.code === sel.value);
             if (!l) { cap.className = 'small vh-capmsg muted'; cap.textContent = sel.value ? '' : '置き場所は「未定」になります。決まったら入れてください。'; return; }
             const coming = vehicles.filter((v) => v.location !== l.code).length;
             const over = l.count + coming - l.capacity;
             cap.className = `small vh-capmsg ${over > 0 ? 'red' : 'muted'}`;
+            if (over > 0 && !wasOver) shake(cap); // 置ける台数を超えると分かった瞬間だけ（選び直すたびには揺らさない）
+            wasOver = over > 0;
             cap.textContent = over > 0
               ? `${l.code} は空きが ${Math.max(0, l.capacity - l.count)}台です。${coming}台入れると置ける台数を ${over}台超えます（このまま入れることもできます）。`
               : `${l.code} に入れると ${l.count + coming}/${l.capacity}台になります。`;
@@ -100,6 +106,7 @@ window.YV = Object.assign(window.YV || {}, (() => {
             const auto = el.querySelector('input[name="mode"]:checked').value === 'auto';
             el.querySelector('[data-same]').hidden = auto;
             el.querySelector('[data-auto]').hidden = !auto;
+            if (window.TZ) TZ.enter(el, auto ? '[data-auto]' : '[data-same]', { max: 1 });
           }));
         },
         onClose: () => resolve(result),
@@ -194,8 +201,8 @@ window.YV = Object.assign(window.YV || {}, (() => {
             label: '入れる', kind: 'primary', onClick: (close, el) => {
               const d = el.querySelector('input[name="date"]').value;
               const err = el.querySelector('[data-err]');
-              if (!d) { err.innerHTML = '<p class="note note-red">日付を入れてください。</p>'; return false; }
-              if (d < TODAY) { err.innerHTML = '<p class="note note-red">今日より前の日付は入れられません。もう出した車は「搬出」の画面で搬出にしてください。</p>'; return false; }
+              if (!d) { err.innerHTML = '<p class="note note-red">日付を入れてください。</p>'; shake(err.firstElementChild); return false; }
+              if (d < TODAY) { err.innerHTML = '<p class="note note-red">今日より前の日付は入れられません。もう出した車は「搬出」の画面で搬出にしてください。</p>'; shake(err.firstElementChild); return false; }
               apply(d);
               UI.toast(`${yard.length}台の搬出予定日を ${fmtDate(d)} にしました`);
               return true;
@@ -203,7 +210,7 @@ window.YV = Object.assign(window.YV || {}, (() => {
           },
         ],
         mount(el) {
-          el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => { el.querySelector('input[name="date"]').value = b.dataset.d; }));
+          el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => { el.querySelector('input[name="date"]').value = b.dataset.d; pop(b); }));
         },
         onClose: () => resolve(done),
       });
@@ -262,7 +269,10 @@ window.YV = Object.assign(window.YV || {}, (() => {
   // ---- 作業タブ ----
   const unitOf = (w) => (YD.item(w.itemCode) || {}).unit || '';
   function workTab(v) {
-    const list = YD.worksOf(v.id).sort((a, b) => String(a.instructedDate || '').localeCompare(String(b.instructedDate || '')) || a.id.localeCompare(b.id));
+    const sorted = YD.worksOf(v.id).sort((a, b) => String(a.instructedDate || '').localeCompare(String(b.instructedDate || '')) || a.id.localeCompare(b.id));
+    // 部品代は、いっしょに入れた工賃のすぐ下に並べる
+    const list = sorted.filter((w) => !YD.attached(w)).flatMap((w) => [w, ...sorted.filter((p) => p.partOf === w.id && YD.attached(p))]);
+    const lead = (arr) => arr.filter((w) => !YD.attached(w)).length;
     const sum = (arr) => arr.reduce((t, w) => t + w.amount, 0);
     const todo = list.filter((w) => w.status === 'todo');
     const open = list.filter((w) => w.status === 'done' && !w.invoiceId);
@@ -270,17 +280,20 @@ window.YV = Object.assign(window.YV || {}, (() => {
     const rows = list.map((w) => {
       const inv = w.invoiceId ? YD.invoice(w.invoiceId) : null;
       let ops = '<span class="small muted">請求済みのため変えられません</span>';
-      if (!w.invoiceId && w.status === 'todo') {
+      const part = YD.attached(w);
+      if (!w.invoiceId && part) {
+        ops = `${w.amount ? '' : '<span class="small red">金額がまだです</span> '}${UI.btn('取り消し', { act: 'w-remove', kind: 'quiet', attrs: { 'data-id': w.id } })}`;
+      } else if (!w.invoiceId && w.status === 'todo') {
         ops = `${UI.btn('完了', { act: 'w-done', kind: 'primary', attrs: { 'data-id': w.id } })} ${UI.btn('取り消し', { act: 'w-remove', kind: 'quiet', attrs: { 'data-id': w.id } })}`;
       } else if (!w.invoiceId) {
         ops = `${UI.btn('未完了に戻す', { act: 'w-reopen', attrs: { 'data-id': w.id } })} ${UI.btn('取り消し', { act: 'w-remove', kind: 'quiet', attrs: { 'data-id': w.id } })}`;
       }
-      return `<tr>
-        <td class="vh-wname"><div class="strong">${esc(w.name)}</div>${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}</td>
+      return `<tr data-key="work-${esc(w.id)}" class="${part ? 'vh-part' : ''}">
+        <td class="vh-wname"><div class="strong">${part ? '<span class="small muted">＋ 部品代</span> ' : ''}${esc(w.name)}</div>${w.note ? `<div class="small muted">${esc(w.note)}</div>` : ''}</td>
         <td class="num">${YU.num(w.qty)}${esc(unitOf(w))}</td>
         <td class="num">${yen(w.unitPrice)}</td>
         <td class="num strong">${yen(w.amount)}</td>
-        <td>${UI.workStatus(w)}</td>
+        <td><span data-key="wstat-${esc(w.id)}" data-tz-pop>${UI.workStatus(w)}</span></td>
         <td>${UI.avatar(w.assigneeId, true)}</td>
         <td class="nowrap">${w.status === 'done' ? `完了 ${fmtDate(w.doneDate)}` : `予定 ${fmtDate(w.dueDate)}`}</td>
         <td class="nowrap">${inv ? `No.${esc(inv.no)}` : '<span class="muted">—</span>'}</td>
@@ -296,9 +309,9 @@ window.YV = Object.assign(window.YV || {}, (() => {
         <thead><tr><th>作業</th><th class="num">数量</th><th class="num">単価</th><th class="num">金額</th><th>状態</th><th>担当</th><th>予定日／完了日</th><th>請求</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table></div></div></div>` : `<div class="card">${UI.empty('まだ作業は入っていません。「作業を入れる」から入れてください。')}</div>`}
       <div class="vh-sums">
-        <div><span>指示中</span><b>${yen(sum(todo))}</b><small>${todo.length}件</small></div>
-        <div><span>完了で未請求</span><b>${yen(sum(open))}</b><small>${open.length}件</small></div>
-        <div><span>請求済</span><b>${yen(sum(billed))}</b><small>${billed.length}件</small></div>
+        <div class="${sum(todo) ? '' : 'is-zero'}"><span>指示中</span><b data-key="vh-sum-todo" data-tz-pop>${yen(sum(todo))}</b><small>${lead(todo)}件</small></div>
+        <div class="${sum(open) ? '' : 'is-zero'}"><span>完了で未請求</span><b data-key="vh-sum-open" data-tz-pop>${yen(sum(open))}</b><small>${lead(open)}件</small></div>
+        <div class="${sum(billed) ? '' : 'is-zero'}"><span>請求済</span><b data-key="vh-sum-billed" data-tz-pop>${yen(sum(billed))}</b><small>${lead(billed)}件</small></div>
       </div>`;
   }
 
@@ -306,10 +319,14 @@ window.YV = Object.assign(window.YV || {}, (() => {
     const w = YD.work(id);
     if (!w) return;
     if (w.invoiceId) { UI.toast('請求書に載っている作業は変えられません。先に請求書を取り消してください。', 'warn'); return; }
-    if (kind === 'done') { YD.completeWork(id, { date: TODAY }); UI.toast(`「${w.name}」を完了にしました`); }
+    if (kind === 'done') {
+      YD.completeWork(id, { date: TODAY });
+      UI.toast(`「${w.name}」を完了にしました`);
+      if (window.TZ) TZ.flash(document.querySelector(`[data-key="work-${id}"]`)); // 描き直しのあとの行を、薄い緑に光らせる
+    }
     if (kind === 'reopen') { YD.reopenWork(id); UI.toast(`「${w.name}」を未完了に戻しました`); }
     if (kind === 'remove') {
-      const ok = await UI.confirm({ title: '作業を取り消す', message: `「${esc(w.name)}」（${yen(w.amount)}）を取り消します。取り消すと一覧から消えます。`, ok: '取り消す', danger: true });
+      const ok = await UI.confirm({ title: '作業を取り消す', message: `「${esc(w.name)}」（${yen(w.amount)}）を取り消します。${YD.attachedOf(w).length ? 'いっしょに入れた部品代も取り消します。' : ''}取り消すと一覧から消えます。`, ok: '取り消す', danger: true });
       if (ok) { YD.removeWork(id); UI.toast(`「${w.name}」を取り消しました`); }
     }
   }
@@ -336,6 +353,7 @@ window.YV = Object.assign(window.YV || {}, (() => {
           <div class="field"><span class="field-label">金額</span><div class="vh-amount" data-amount>0円</div></div>
           ${UI.field('担当', UI.select({ name: 'assignee', options: staffOpts, blank: '決めない' }))}
         </div>
+        ${YWP.html()}
         <div class="vh-radio" role="radiogroup" aria-label="入れ方">
           <label class="check"><input type="radio" name="mode" value="todo" checked> 指示する（これからやる）</label>
           <label class="check"><input type="radio" name="mode" value="done"> 完了として入れる（もう終わった）</label>
@@ -387,20 +405,27 @@ window.YV = Object.assign(window.YV || {}, (() => {
         hint.textContent = chk.median ? `いつもの単価: ${yen(chk.median)}前後（これまで ${chk.count}件）` : '単価を入れてください。';
       }
       const qty = toNum(q('input[name="qty"]').value) || 0;
-      q('[data-amount]').textContent = yen(qty * (toNum(price.value) || 0));
+      const labor = qty * (toNum(price.value) || 0);
+      q('[data-amount]').textContent = yen(labor);
+      YWP.paint(modalEl, it, { qty, labor });
     };
     const pick = (code) => {
       s.code = code;
       const it = YD.item(code);
       renderItems();
+      pop(q('.vh-item.on'));
+      const firstPick = q('[data-form]').hidden;
       q('[data-form]').hidden = false;
+      if (firstPick && window.TZ) TZ.enter(q('[data-form]'), '.form-grid, .vh-radio', { max: 2 }); // 初めて選んだとき、入力欄が上から浮かぶ
       q('[data-unit]').textContent = it.unit || '';
       const team = YD.state.staff.find((x) => x.team === TEAM_OF[it.cat]);
       q('select[name="assignee"]').value = team ? team.id : '';
       q('input[name="price"]').value = '';
       clearWarn();
+      YWP.pick(modalEl, it, toNum(q('input[name="qty"]').value) || 1);
       refresh();
       if (it.mode !== 'table') q('input[name="price"]').focus();
+      else if (it.part) q('input[name="partPrice"]').focus(); // 工賃は料金表から入るので、次に入れるのは部品の単価
     };
 
     const save = () => {
@@ -409,44 +434,52 @@ window.YV = Object.assign(window.YV || {}, (() => {
       const date = dateOf();
       const qty = toNum(f.qty);
       const unitPrice = it.mode === 'table' ? (YD.priceFor(it.code, cls, date) || 0) : toNum(f.price);
-      YD.addWork(v.id, {
-        itemCode: it.code, qty, unitPrice, status: f.mode, instructedDate: TODAY,
-        doneDate: f.mode === 'done' ? date : null, dueDate: date, assigneeId: f.assignee || null, note: String(f.note || '').trim(),
+      const part = YWP.read(modalEl);
+      YD.batch(() => {
+        const w = YD.addWork(v.id, {
+          itemCode: it.code, qty, unitPrice, status: f.mode, instructedDate: TODAY,
+          doneDate: f.mode === 'done' ? date : null, dueDate: date, assigneeId: f.assignee || null, note: String(f.note || '').trim(),
+        });
+        YWP.add(v.id, w, part);
       });
-      UI.toast(`「${it.name}」を${f.mode === 'done' ? '完了として' : ''}入れました（${yen(qty * unitPrice)}）`);
+      UI.toast(`「${it.name}」${part ? `と部品代（${part.name}）` : ''}を${f.mode === 'done' ? '完了として' : ''}入れました（${yen(qty * unitPrice + (part ? part.qty * part.price : 0))}）`);
     };
     const tryAdd = () => {
       const box = q('[data-warn]');
       const it = YD.item(s.code);
-      if (!it) { box.innerHTML = '<p class="note note-red">作業を選んでください。</p>'; return false; }
+      if (!it) { box.innerHTML = '<p class="note note-red">作業を選んでください。</p>'; shake(box.firstElementChild); return false; }
       const f = UI.form(modalEl);
       const qty = toNum(f.qty);
       const price = it.mode === 'table' ? (YD.priceFor(it.code, cls, dateOf()) || 0) : toNum(f.price);
       const errs = [];
       if (!Number.isInteger(qty) || qty < 1) errs.push('数量は1以上の整数で入れてください。');
       if (it.mode !== 'table' && (String(f.price).trim() === '' || Number.isNaN(price) || price < 0)) errs.push('単価を数字で入れてください（例: 20000）。');
+      const part = YWP.read(modalEl);
+      errs.push(...YWP.errors(part, { needPrice: true }));
       if (f.mode === 'done' && (!f.doneDate || f.doneDate > TODAY)) errs.push('完了日は今日までの日付を入れてください。');
-      if (errs.length) { box.innerHTML = `<div class="note note-red">${errs.map(esc).join('<br>')}</div>`; return false; }
+      if (errs.length) { box.innerHTML = `<div class="note note-red">${errs.map(esc).join('<br>')}</div>`; shake(box.firstElementChild); return false; }
       // 警告を出している間は「このまま入れる」か「直す」を選んでもらう
       if (s.warned) { const w = box.querySelector('.vh-warn'); if (w) { w.scrollIntoView({ block: 'nearest' }); w.querySelector('[data-force]').focus(); } return false; }
       {
         const chk = YD.checkAmount(it.code, cls, price, qty);
-        if (!chk.ok) {
+        const pw = YWP.warnings(part, cls);
+        if (!chk.ok || pw.length) {
           s.warned = true;
           box.innerHTML = `<div class="note note-warn vh-warn" role="alert">
             <div class="row strong">${UI.icon('alert', 16)}<span>金額を確かめてください</span></div>
-            <ul>${chk.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
-            <div class="small">入れようとしている内容: ${esc(it.name)} ${YU.num(qty)}${esc(it.unit || '')} × ${yen(price)} ＝ <b>${yen(qty * price)}</b></div>
+            <ul>${[...chk.warnings, ...pw].map((w) => `<li>${esc(w)}</li>`).join('')}</ul>
+            <div class="small">入れようとしている内容: ${esc(it.name)} ${YU.num(qty)}${esc(it.unit || '')} × ${yen(price)} ＝ <b>${yen(qty * price)}</b>${part ? `／部品代 ${esc(part.name)} ${YU.num(part.qty)} × ${yen(part.price)} ＝ <b>${yen(part.qty * part.price)}</b>` : ''}</div>
             <div class="row vh-gap"><button type="button" class="btn btn-sm" data-fix>直す</button><button type="button" class="btn btn-sm btn-primary" data-force>このまま入れる</button></div>
           </div>`;
           box.querySelector('[data-fix]').addEventListener('click', () => {
             clearWarn();
-            const target = it.mode === 'table' ? q('input[name="qty"]') : q('input[name="price"]');
+            const target = chk.ok ? q('input[name="partPrice"]') : it.mode === 'table' ? q('input[name="qty"]') : q('input[name="price"]');
             target.focus();
             target.select();
           });
           box.querySelector('[data-force]').addEventListener('click', () => { save(); closeFn(); });
           box.scrollIntoView({ block: 'nearest' });
+          shake(box.firstElementChild);
           return false;
         }
       }

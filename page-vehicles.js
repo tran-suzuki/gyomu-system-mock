@@ -16,6 +16,9 @@
 //   YV.progress(box, steps, ms)   box に進み具合の帯を出し、終わったら resolve する Promise
 //   YV.live(el, fn)               入力のたびに fn(値) を呼ぶ。日本語の変換中は確定まで待つ
 //   YV.lastListHash               最後に開いていた「車両をさがす」の URL（詳細から戻るとき用）
+//   YV.tile(opts, key)            UI.tile の数字を、描き直しのたびに前の値から今の値へ回して弾ませる札にする
+//   YV.stampAfter(selector, text) 描き直しのあとで、合う箱に判子を押す。1.2秒で消える（搬入・搬出・検査の合格など）
+//   YV.celebrate(from)            今日の分が全部終わった節目だけ、紙吹雪を出す
 window.YV = Object.assign(window.YV || {}, (() => {
   const { esc } = YU;
 
@@ -52,7 +55,7 @@ window.YV = Object.assign(window.YV || {}, (() => {
 
   function todoCounts() {
     const m = new Map();
-    YD.state.works.forEach((w) => { if (w.status === 'todo') m.set(w.vehicleId, (m.get(w.vehicleId) || 0) + 1); });
+    YD.state.works.forEach((w) => { if (w.status === 'todo' && !YD.attached(w)) m.set(w.vehicleId, (m.get(w.vehicleId) || 0) + 1); });
     return m;
   }
 
@@ -173,9 +176,32 @@ window.YV = Object.assign(window.YV || {}, (() => {
     el.addEventListener('compositionend', () => fn(el.value));
   }
 
+  // ---- 手ざわり（tezawari）：搬入・搬出・検査などの「終わった」を見せる道具 ----
+  // 数字の札。data-key と data-tz-pop を付けると、描き直しのとき TZ.morph が前の値から今の値へ回して弾ませる
+  function tile(opts, key) {
+    return UI.tile(opts).replace('class="tile-value" data-tz-count', `class="tile-value" data-tz-count data-key="${esc(key)}" data-tz-pop`);
+  }
+  // 描き直しで箱が入れ替わっても消えないよう、描き直しのあとで押す。状態は先に確定済みで、判子は見た目だけ
+  function stampAfter(selector, text) {
+    if (!window.TZ || TZ.reduced()) return;
+    const host = document.querySelector(selector);
+    if (!host) return;
+    TZ.stamp(host, text);
+    const mark = host.querySelector(':scope > .tz-stamp');
+    setTimeout(() => {
+      if (!mark) return;
+      mark.classList.add('is-out');
+      setTimeout(() => { mark.remove(); host.classList.remove('tz-stamped'); }, TZ.ms('--tz-t-dialog-out', 160) + 40);
+    }, TZ.ms('--tz-t-flash', 1200));
+  }
+  // 節目（今日の分が全部終わった）だけ、一度出す
+  function celebrate(from) {
+    if (window.TZ) TZ.confetti(from || document.querySelector('.vh-tiles .tile'), { count: 40 });
+  }
+
   return {
     cleanChassis, statusText, docState, recheckText, notices, todoCounts, place, exportCsv,
-    modelByChassis, fixChassis, readDocument, progress, live, lastListHash: '#/vehicles',
+    modelByChassis, fixChassis, readDocument, progress, live, tile, stampAfter, celebrate, lastListHash: '#/vehicles',
   };
 })());
 
@@ -371,7 +397,7 @@ window.YV = Object.assign(window.YV || {}, (() => {
         cls: 'flush vh-multi-result',
         body: `
           <div class="vh-selbar" id="vh-selbar">
-            <span class="strong">選んだ車 ${sel.length}台</span>
+            <span class="strong" data-key="vh-selcount" data-tz-pop>選んだ車 ${sel.length}台</span>
             <span class="row">
               ${UI.btn('搬出予定日を入れる', { act: 'm-outplan', icon: 'clock', attrs: dis })}
               ${UI.btn('置き場所を変える', { act: 'm-move', icon: 'map', attrs: dis })}
@@ -400,9 +426,13 @@ window.YV = Object.assign(window.YV || {}, (() => {
           ${UI.icon('search', 20)}
           <textarea id="vh-q" class="vh-search" rows="1" placeholder="例: 12345　トヨタ 12345　（何台かは改行かカンマで区切って貼り付け）" autocomplete="off" spellcheck="false" aria-label="車体番号・得意先・車種・管理番号で探す（何台かは改行かカンマで区切る）">${esc(st.q)}</textarea>
         </div>
-        <p class="small muted vh-hint">車体番号は下5桁など一部だけで探せます。空白で区切った言葉は、すべてに当てはまる車だけを出します（例「トヨタ 12345」＝トヨタの車で、車体番号に 12345 を含む）。何台か探すときは、番号を改行かカンマで区切って貼り付けると、1台ずつの結果になります。Enter で探し、1台だけ見つかったときはその車を開きます（改行は Shift+Enter）。</p>
+        <div class="small muted vh-hint">
+          <p><b>1台を探す</b>　車体番号は下5桁など一部だけで探せます。空白で区切ると、すべてに当てはまる車だけを出します（例「トヨタ 12345」）。</p>
+          <p><b>何台か探す</b>　番号を改行かカンマで区切って貼り付けると、1台ずつの結果になります。</p>
+          <p>Enter で探し、1台だけ見つかったらその車を開きます（改行は Shift+Enter）。</p>
+        </div>
         <div class="vh-chips" role="group" aria-label="状態で絞り込む">
-          ${STATUS.map(([k, l]) => `<button type="button" class="vh-chip ${st.status === k ? 'on' : ''}" data-status="${k}" aria-pressed="${st.status === k}">${esc(l)}<span class="vh-chip-n">${YU.num(result.counts[k] || 0)}</span></button>`).join('')}
+          ${STATUS.map(([k, l]) => `<button type="button" class="vh-chip ${st.status === k ? 'on' : ''}" data-status="${k}" aria-pressed="${st.status === k}">${esc(l)}<span class="vh-chip-n" data-key="vh-chipn-${k || 'all'}" data-tz-pop>${YU.num(result.counts[k] || 0)}</span></button>`).join('')}
         </div>
         <div class="vh-filters">
           ${UI.field('得意先', UI.select({ value: st.customerId, options: s.customers.map((c) => [c.id, c.name]), blank: 'すべての得意先', attrs: { id: 'vh-f-c', 'data-filter': 'customerId' } }))}
@@ -422,6 +452,8 @@ window.YV = Object.assign(window.YV || {}, (() => {
     el.style.height = `${Math.min(el.scrollHeight, line * MAX_ROWS + 4)}px`;
     el.style.overflowY = el.scrollHeight > line * MAX_ROWS + 4 ? 'auto' : 'hidden';
   }
+  // Enter で探しても1台も出なかったとき、検索欄を小さく揺らす（描き直しで欄が入れ替わるので、描き直しのあとで探す）
+  const shakeSearch = () => { if (window.TZ) TZ.shake(document.querySelector('.vh-searchbox')); };
   const scrollToResults = () => {
     const top = document.querySelector('.vh-results, .vh-multi-result');
     if (top) top.scrollIntoView({ block: 'start' });
@@ -446,9 +478,15 @@ window.YV = Object.assign(window.YV || {}, (() => {
           if (ev.key !== 'Enter' || ev.shiftKey || ev.isComposing) return;
           ev.preventDefault();
           if (q.value !== st.q) { st.q = q.value; st.page = 0; App.render(); }
-          if (splitNumbers(st.q)) { scrollToResults(); return; }
+          const parts = splitNumbers(st.q);
+          if (parts) {
+            scrollToResults();
+            if (multiData(parts).every((r) => !r.hits.length)) shakeSearch(); // 1台も見つからなかった
+            return;
+          }
           const list = currentList();
           if (list.length === 1) App.go(`#/vehicle/${list[0].id}`);
+          else if (!list.length && st.q.trim()) shakeSearch();
         });
       }
       root.querySelectorAll('[data-status]').forEach((b) => b.addEventListener('click', () => {

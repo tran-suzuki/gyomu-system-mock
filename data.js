@@ -30,6 +30,7 @@ window.YD_DATA = (() => {
 
   // billing: monthly = 月末締め翌月末払い / each = 作業が終わるたびに請求（都度）
   // mgmtNo: 請求書に得意先の管理番号を載せる / bulk: メールで入荷予定のファイルが届く
+  // billBasis: 請求する月を決める日付。done = 作業の完了日（ふつう） / ship = 船積日
   const customers = [
     { id: 'C01', name: 'アオミ・オートトレード', billing: 'monthly', mgmtNo: true, bulk: true, mgmtPrefix: 'AO-', weight: 22 },
     { id: 'C02', name: 'ミナテック商会', billing: 'monthly', mgmtNo: true, bulk: true, mgmtPrefix: 'MT', weight: 18 },
@@ -43,7 +44,7 @@ window.YD_DATA = (() => {
     { id: 'C10', name: 'ブルーライン貿易', billing: 'each', mgmtNo: false, bulk: false, weight: 4 },
     { id: 'C11', name: 'シンエイ・オート', billing: 'each', mgmtNo: false, bulk: false, weight: 3 },
     { id: 'C12', name: 'グランツ・モータース', billing: 'monthly', mgmtNo: true, bulk: false, mgmtPrefix: 'G', weight: 4 },
-  ].map(({ weight, ...c }) => c);
+  ].map(({ weight, ...c }) => ({ ...c, billBasis: c.id === 'C09' ? 'ship' : 'done' }));
   const customerWeights = [22, 18, 10, 9, 7, 4, 5, 8, 6, 4, 3, 4];
 
   // cls: car = 乗用車（普通・軽） / truck = トラック
@@ -93,15 +94,19 @@ window.YD_DATA = (() => {
   ];
 
   // mode: table = 料金表の金額が自動で入る / manual = 金額を手で入れる
+  // recheckDays: この検査で不合格になったとき、何日以内に再検査が必要か（検査の種類ごとに決める）
+  // part: 工賃といっしょに入れる部品代の作業 / isPart: 部品代そのもの（工賃とセットで入れる）
   const items = [
-    { code: 'EA', name: 'EA検査', cat: '検査', mode: 'table', unit: '台', prices: { car: 6000, truck: 9000 } },
+    { code: 'EA', name: 'EA検査', cat: '検査', mode: 'table', unit: '台', prices: { car: 6000, truck: 9000 }, recheckDays: 30 },
+    { code: 'IN2', name: 'その他の検査', cat: '検査', mode: 'table', unit: '台', prices: { car: 5000, truck: 8000 }, recheckDays: 14 },
     { code: 'REI', name: '再検査', cat: '検査', mode: 'table', unit: '台', prices: { car: 4000, truck: 6000 } },
     { code: 'TRP', name: '陸送（港まで）', cat: '陸送', mode: 'table', unit: '台', prices: { car: 8000, truck: 18000 }, next: { from: '2026-12-01', prices: { car: 8500, truck: 19000 } } },
     { code: 'TRX', name: '陸送（港以外）', cat: '陸送', mode: 'manual', unit: '台' },
-    { code: 'TIW', name: 'タイヤ交換 工賃', cat: '整備', mode: 'table', unit: '本', prices: { car: 1500, truck: 3000 } },
-    { code: 'TIP', name: 'タイヤ本体', cat: '整備', mode: 'manual', unit: '本' },
-    { code: 'BTW', name: 'バッテリー交換 工賃', cat: '整備', mode: 'table', unit: '個', prices: { car: 2000, truck: 3000 } },
-    { code: 'BTP', name: 'バッテリー本体', cat: '整備', mode: 'manual', unit: '個' },
+    { code: 'TIW', name: 'タイヤ交換 工賃', cat: '整備', mode: 'table', unit: '本', prices: { car: 1500, truck: 3000 }, part: 'TIP' },
+    { code: 'TIP', name: 'タイヤ本体', cat: '整備', mode: 'manual', unit: '本', isPart: true },
+    { code: 'BTW', name: 'バッテリー交換 工賃', cat: '整備', mode: 'table', unit: '個', prices: { car: 2000, truck: 3000 }, part: 'BTP' },
+    { code: 'BTP', name: 'バッテリー本体', cat: '整備', mode: 'manual', unit: '個', isPart: true },
+    { code: 'PTS', name: '部品代', cat: '整備', mode: 'manual', unit: '個', isPart: true },
     { code: 'PRT', name: '部品交換', cat: '整備', mode: 'manual', unit: '式' },
     { code: 'RPR', name: '修理', cat: '整備', mode: 'manual', unit: '式' },
     { code: 'BAN', name: '板金塗装', cat: '板金', mode: 'manual', unit: '式' },
@@ -188,6 +193,7 @@ window.YD_DATA = (() => {
         inDate: null,
         outDate: null,
         outPlannedDate: null,
+        shipDate: null,
         location: '',
         docChassis: chassis,
         source: c.bulk ? 'file' : 'manual',
@@ -224,6 +230,7 @@ window.YD_DATA = (() => {
         dueDate: opts.done ? null : (opts.due || null),
         assigneeId: opts.assignee || null,
         note: opts.note || '',
+        partOf: null,
         invoiceId: null,
       };
       works.push(w);
@@ -401,6 +408,22 @@ window.YD_DATA = (() => {
     works.filter((w) => w.status === 'todo' && ['WSH', 'CLN', 'P40', 'P60', 'TIW'].includes(w.itemCode) && w.dueDate === TODAY)
       .slice(0, 5).forEach((w, i) => { w.dueDate = addDays(TODAY, -1 - (i % 2)); w.instructedDate = addDays(TODAY, -3 - (i % 2)); });
 
+    // 船積日: 港へ出した車は、搬出の3〜9日後の船に積む。乱数を使わず車の番号から決める（ほかの内容を変えないため）。
+    // 出したばかりの車の一部は、まだ船が決まっていない
+    vehicles.forEach((v, i) => {
+      if (v.status !== 'out') return;
+      const byShip = (customers.find((c) => c.id === v.customerId) || {}).billBasis === 'ship';
+      const undecided = byShip ? v.outDate >= addDays(TODAY, -7) : v.outDate >= addDays(TODAY, -3) && i % 3 === 0;
+      v.shipDate = undecided ? null : addDays(v.outDate, 3 + (i % 7));
+    });
+    // 工賃と部品代のセット（タイヤ・バッテリー）: 同じ日に入れた部品代を、工賃の作業に結び付ける
+    works.forEach((w) => {
+      const partCode = (items.find((x) => x.code === w.itemCode) || {}).part;
+      if (!partCode) return;
+      const p = works.find((x) => x.vehicleId === w.vehicleId && x.itemCode === partCode && x.instructedDate === w.instructedDate && !x.partOf);
+      if (p) p.partOf = w.id;
+    });
+
     // ---- 請求書 ----
     const invoices = [];
     let invSeq = 0;
@@ -418,6 +441,7 @@ window.YD_DATA = (() => {
         customerId, type, issueDate, dueDate: due,
         periodFrom: period ? period[0] : null, periodTo: period ? period[1] : null,
         workIds: workList.map((w) => w.id), subtotal, tax, total: subtotal + tax, payments: [],
+        basis: type === 'monthly' ? (custById.get(customerId).billBasis || 'done') : 'done',
       };
       workList.forEach((w) => { w.invoiceId = inv.id; });
       invoices.push(inv);
@@ -426,10 +450,13 @@ window.YD_DATA = (() => {
     const doneWorks = works.filter((w) => w.status === 'done' && w.amount >= 0);
     const custOf = (w) => custById.get(vehicleById.get(w.vehicleId).customerId);
 
+    // 請求する月を決める日付: 船積日で締める得意先は、その車の船積日。それ以外は作業の完了日
+    const billDateOf = (w) => (custOf(w).billBasis === 'ship' ? (vehicleById.get(w.vehicleId).shipDate || '') : w.doneDate);
+
     // 月末締め: 8月分〜10月分
     ['2026-08', '2026-09', '2026-10'].forEach((ym) => {
       customers.filter((c) => c.billing === 'monthly').forEach((c) => {
-        const list = doneWorks.filter((w) => custOf(w).id === c.id && w.doneDate.startsWith(ym) && !w.invoiceId);
+        const list = doneWorks.filter((w) => custOf(w).id === c.id && billDateOf(w).startsWith(ym) && !w.invoiceId);
         if (list.length) issue(c.id, 'monthly', list, monthEnd(`${ym}-01`), [`${ym}-01`, monthEnd(`${ym}-01`)]);
       });
     });
@@ -473,6 +500,19 @@ window.YD_DATA = (() => {
     const partial = invoices.find((inv) => inv.customerId === 'C10' && inv.payments.length === 0 && inv.total > 20000);
     if (partial) partial.payments.push({ date: addDays(TODAY, -2), amount: Math.floor(partial.total / 2 / 1000) * 1000, memo: '残りは月末に入金予定と連絡あり' });
 
+    // 期限が2週間の検査（その他の検査）で不合格になった車2台と、次の営業日に受ける検査。請求書を作ったあとに足すので、過去の請求は変わらない
+    const free = stock.filter(({ v, c }) => c.billing === 'monthly' && c.billBasis !== 'ship' && v.inDate < addDays(TODAY, -12) && !v.outPlannedDate
+      && !works.some((w) => w.vehicleId === v.id) && !inspections.some((i) => i.vehicleId === v.id));
+    [[addDays(TODAY, -9), '下回りのサビ', 'RPR'], [addDays(TODAY, -2), 'ヘッドライト不点灯', 'PRT']].forEach(([d, reason, fix], i) => {
+      const { v, m } = free[i];
+      addWork(v, m[3], 'IN2', { date: d, done: true, assignee: 'S11' });
+      addInspection(v, { date: d, type: 'その他の検査', result: 'fail', reason, deadline: addDays(d, 14) });
+      addWork(v, m[3], fix, { date: d, done: false, unitPrice: 12000, assignee: 'S13', note: reason, due: nextWorkday(TODAY, 1) });
+    });
+    free.slice(2, 9).forEach(({ v, m }, i) => {
+      addWork(v, m[3], i < 5 ? 'EA' : 'IN2', { date: TODAY, done: false, assignee: 'S11', due: nextWorkday(TODAY, 1) });
+    });
+
     const log = [
       { at: `${TODAY} 08:42`, staffId: 'S01', text: 'アオミ・オートトレードの入荷予定 14台をメールのファイルから取り込みました' },
       { at: `${TODAY} 09:05`, staffId: 'S11', text: 'EA検査を3台終えました' },
@@ -482,7 +522,7 @@ window.YD_DATA = (() => {
     ];
 
     return {
-      version: 1,
+      version: 2,
       company,
       staff,
       customers,
