@@ -161,7 +161,7 @@
         <td class="nowrap">${fmtDate(i.date)}</td>
         <td>${vcell(v)}</td>
         <td>${typeBadge(i.type === '再検査' || i.recheck ? '再検査' : i.type || 'EA検査')}</td>
-        <td>${i.result === 'pass' ? UI.badge('合格', 'green') : UI.badge('不合格', 'red')}</td>
+        <td>${i.result === 'pass' ? UI.badge('合格', 'green', 'check') : UI.badge('不合格', 'red', 'alert')}</td>
         <td>${esc(i.reason || '')}</td>
         <td class="nowrap">${i.deadline ? `再検査の期限 ${fmtDate(i.deadline)}` : ''}</td>
       </tr>`;
@@ -226,7 +226,7 @@
       box.innerHTML = `<div class="in-veh">
         <div>${UI.chassis(v.chassis)} <span class="strong">${esc(YD.modelName(v))}</span></div>
         <div class="small muted">${esc(YW.customerName(v))}・${esc(YW.locText(v))}</div>
-        ${hist.length ? `<ul class="list-plain in-hist">${hist.map((i) => `<li>${fmtDate(i.date)} ${esc(i.type || 'EA検査')} ${i.result === 'pass' ? UI.badge('合格', 'green') : UI.badge('不合格', 'red')} ${esc(i.reason || '')}</li>`).join('')}</ul>` : '<div class="small muted">これまでの検査の記録はありません</div>'}
+        ${hist.length ? `<ul class="list-plain in-hist">${hist.map((i) => `<li>${fmtDate(i.date)} ${esc(i.type || 'EA検査')} ${i.result === 'pass' ? UI.badge('合格', 'green', 'check') : UI.badge('不合格', 'red', 'alert')} ${esc(i.reason || '')}</li>`).join('')}</ul>` : '<div class="small muted">これまでの検査の記録はありません</div>'}
       </div>`;
       const last = hist[hist.length - 1];
       const w = workId ? YD.work(workId) : null;
@@ -354,10 +354,10 @@
       // 札の数字に名前（data-key）を付ける。検査の結果を入れて件数が変わると、前の値から回って弾む
       const keyed = (html, i) => html.replace('class="tile-value" data-tz-count', `class="tile-value" data-tz-count data-key="ins-tile-${i}" data-tz-pop`);
       const tiles = [
-        UI.tile({ label: '再検査の期限を過ぎた車', value: late, unit: '台', tone: late ? 'red' : 'green', href: '#/inspect?tab=wait' }),
-        UI.tile({ label: '期限まで7日以内の車', value: soon, unit: '台', tone: soon ? 'amber' : 'green', href: '#/inspect?tab=wait' }),
-        UI.tile({ label: '再検査を待っている車', value: wait.length, unit: '台', tone: 'blue', href: '#/inspect?tab=wait' }),
-        UI.tile({ label: '今日の検査', value: today.length, unit: '件', tone: 'teal', href: '#/inspect?tab=today', sub: `今日入れた結果 ${doneToday.length}件（不合格 ${doneToday.filter((i) => i.result === 'fail').length}件）` }),
+        UI.tile({ label: '再検査の期限を過ぎた車', value: late, unit: '台', tone: late ? 'red' : 'green', icon: late ? 'alert' : 'check', href: '#/inspect?tab=wait' }),
+        UI.tile({ label: '期限まで7日以内の車', value: soon, unit: '台', tone: soon ? 'amber' : 'green', icon: soon ? 'clock' : 'check', href: '#/inspect?tab=wait' }),
+        UI.tile({ label: '再検査を待っている車', value: wait.length, unit: '台', tone: 'blue', icon: 'clock', href: '#/inspect?tab=wait' }),
+        UI.tile({ label: '今日の検査', value: today.length, unit: '件', tone: 'teal', icon: 'list', href: '#/inspect?tab=today', sub: `今日入れた結果 ${doneToday.length}件（不合格 ${doneToday.filter((i) => i.result === 'fail').length}件）` }),
       ].map(keyed).join('');
       let content = '';
       if (S.tab === 'wait') content = waitArea(wait);

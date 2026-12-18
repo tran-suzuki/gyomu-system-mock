@@ -161,9 +161,9 @@
         ${UI.head({ title: '入金の消し込み', sub: '通帳で入金を確かめたら、ここで請求書に記録します。支払期限の早い順に並んでいます。' })}
         ${odCust.length ? `<div class="note note-red row mn-notes">${UI.icon('alert', 16)}<span>支払期限を過ぎた請求書がある得意先: ${odCust.map((x) => `<b>${esc(x.c.name)}</b>（${x.odCount}件・${yen(x.odAmount)}）`).join('、')}。入金を確かめてから書類（検査証明書・輸出抹消）を渡してください。</span></div>` : ''}
         <div class="tiles">
-          ${UI.tile({ label: '入金待ち', value: tileNum('pay-t-open', open.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: 'blue', sub: `請求書 ${open.length}件` })}
-          ${UI.tile({ label: '支払期限を過ぎたもの', value: tileNum('pay-t-late', overdue.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: overdue.length ? 'red' : 'green', sub: `${overdue.length}件・${odCust.length}社` })}
-          ${UI.tile({ label: `${Number(month.slice(5))}月に入った入金`, value: tileNum('pay-t-month', monthPays.reduce((s, x) => s + x.p.amount, 0)), unit: '円', tone: 'green', sub: `${monthPays.length}件` })}
+          ${UI.tile({ label: '入金待ち', value: tileNum('pay-t-open', open.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: 'blue', icon: 'yen', sub: `請求書 ${open.length}件` })}
+          ${UI.tile({ label: '支払期限を過ぎたもの', value: tileNum('pay-t-late', overdue.reduce((s, x) => s + x.st.balance, 0)), unit: '円', tone: overdue.length ? 'red' : 'green', icon: overdue.length ? 'alert' : 'check', sub: `${overdue.length}件・${odCust.length}社` })}
+          ${UI.tile({ label: `${Number(month.slice(5))}月に入った入金`, value: tileNum('pay-t-month', monthPays.reduce((s, x) => s + x.p.amount, 0)), unit: '円', tone: 'green', icon: 'check', sub: `${monthPays.length}件` })}
         </div>
         <section class="card flush">
             <div class="card-head">

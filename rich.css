@@ -1,0 +1,165 @@
+/* 見た目の仕上げ（奥行き・角の丸み・数字の札・グラフ）。最後に読み込み、ほかの CSS の上に重ねる。
+   やめたいときは index.html の一覧から rich.css を外すと、前の見た目に戻る（グラフの部分だけはここにしか無い）。
+   動きの長さと曲線は tezawari.css の --tz-* だけを使う。 */
+:root {
+  --ground: #EEF2F8;
+  --line: #DCE3EC;
+  --line-soft: #E9EEF4;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(20, 35, 58, .05), 0 6px 18px -6px rgba(20, 35, 58, .10);
+  --shadow-up: 0 2px 4px rgba(20, 35, 58, .06), 0 16px 32px -10px rgba(20, 35, 58, .20);
+}
+body { background: radial-gradient(900px 420px at 100% 0, #DFE9F8 0, rgba(223, 233, 248, 0) 70%) no-repeat var(--ground); }
+
+/* ---- 左メニュー・上の帯 ---- */
+.nav { background: radial-gradient(420px 300px at 0 0, #24487C 0, rgba(36, 72, 124, 0) 72%), linear-gradient(180deg, #152842 0, #0E1A2D 100%); box-shadow: 1px 0 0 rgba(13, 24, 41, .5), 8px 0 24px -12px rgba(13, 24, 41, .35); }
+.nav-label, .nav-foot { color: #93A3BC; }
+.nav-item { border-radius: 10px; }
+.nav-item.on { background: linear-gradient(90deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .07)); }
+.nav-item .ic { opacity: .8; }
+.nav-item.on .ic, .nav-item:hover .ic { opacity: 1; }
+.nav-item.on .ic { color: #FFB869; }
+.top { background: rgba(255, 255, 255, .96); box-shadow: 0 4px 16px -8px rgba(20, 35, 58, .16); }
+.me-select select { border-radius: 10px; }
+
+/* ---- 見出し・箱 ---- */
+.page-head h1 { font-size: 24px; font-weight: 800; letter-spacing: 0; }
+.card-head { padding: 16px 18px 0; }
+.card-head h2 { font-size: 16px; }
+.card-body { padding: 14px 18px 18px; }
+
+/* ---- 数字の札：上の線をやめ、右上のアイコンの色で種類を見分ける ---- */
+.tile { --tone: #56657B; --tone-bg: var(--gray-tint); position: relative; padding: 16px 18px; border-top: 1px solid var(--line); }
+.t-blue { --tone: var(--accent); --tone-bg: var(--accent-tint); }
+.t-green { --tone: var(--green); --tone-bg: var(--green-tint); }
+.t-amber { --tone: #B87400; --tone-bg: var(--amber-tint); }
+.t-red { --tone: var(--red); --tone-bg: var(--red-tint); }
+.t-purple { --tone: var(--purple); --tone-bg: var(--purple-tint); }
+.t-teal { --tone: var(--teal); --tone-bg: var(--teal-tint); }
+.tile-ic { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--tone-bg); color: var(--tone); }
+.tile-ic ~ .tile-label { padding-right: 42px; }
+.tile-value { font-size: 29px; font-weight: 800; letter-spacing: -.01em; margin-top: 4px; }
+.tile-meter { display: block; height: 6px; margin-top: 8px; border-radius: 999px; background: var(--gray-tint); overflow: hidden; }
+.tile-meter > span { display: block; height: 100%; border-radius: 999px; background: var(--tone); }
+@media (hover: hover) { a.tile:hover { box-shadow: var(--shadow-up); border-color: var(--tone); } }
+
+/* ---- ボタン・札・入力 ---- */
+.btn { border-radius: 10px; border-color: #C3CCD9; box-shadow: 0 1px 2px rgba(20, 35, 58, .06); }
+.btn-quiet { border-color: transparent; box-shadow: none; }
+.btn-primary { background: linear-gradient(180deg, #2A6BCD, #1A52A8); border-color: #1A52A8; box-shadow: 0 1px 2px rgba(20, 35, 58, .2), 0 6px 14px -6px rgba(30, 91, 184, .6), inset 0 1px 0 rgba(255, 255, 255, .2); }
+.btn-primary:hover:not(:disabled) { background: linear-gradient(180deg, #2260BD, #154491); }
+.btn-danger { border-color: var(--red); }
+.btn-orange { border-color: var(--orange); }
+.inp, .sel, textarea.inp { border-radius: 10px; }
+.b-blue { border-color: #CBDCF5; }
+.b-green { border-color: #C2E4D0; }
+.b-amber { border-color: #F0DCAC; }
+.b-red { border-color: #F6CDC9; }
+.b-purple { border-color: #DCCDF3; }
+.b-teal { border-color: #BFE1E1; }
+.b-orange { border-color: #F6D8B8; }
+.note { border-radius: 12px; }
+
+/* ---- 表 ---- */
+.tbl th { background: #F3F6FA; color: #4D5A6D; }
+.tbl th, .tbl td { padding-top: 10px; padding-bottom: 10px; }
+.card.flush { overflow: clip; }
+
+/* ---- ダイアログ・お知らせ ---- */
+.modal-wrap { background: rgba(13, 24, 41, .55); }
+.modal { border-radius: 18px; box-shadow: 0 30px 80px -10px rgba(13, 24, 41, .5); }
+.modal-head { padding: 16px 20px; }
+.modal-head h2 { font-size: 17px; }
+.modal-body { padding: 18px 20px; }
+.modal-foot { padding: 14px 20px; background: var(--surface-soft); border-radius: 0 0 18px 18px; }
+.toast { border-radius: 12px; }
+
+/* ---- 車両の詳細の頭・置き場所 ---- */
+.vh-hero { background: linear-gradient(135deg, #FFFFFF 45%, #EAF1FC 100%); }
+.vh-sums > div { box-shadow: var(--shadow); }
+
+/* ---- ホームの頭 ---- */
+.home-hero { border-radius: 20px; background: radial-gradient(560px 300px at 62% 120%, rgba(232, 137, 43, .30) 0, rgba(232, 137, 43, 0) 70%), linear-gradient(120deg, #11213A 0, #1B3D6D 60%, #23569F 100%); box-shadow: 0 18px 40px -18px rgba(20, 35, 58, .6); }
+.home-hero-text h1 { font-size: 28px; font-weight: 800; }
+.home-hero-text p { color: #D5DFEE; }
+.home-gauge { flex: none; display: flex; align-items: center; gap: 14px; margin-top: 16px; color: #D5DFEE; font-size: 13px; }
+.home-gauge:hover { color: #fff; text-decoration: none; }
+.home-gauge b { display: block; font-size: 14px; color: #fff; }
+.home-gauge circle { fill: none; stroke-width: 10; }
+.home-gauge-bg { stroke: rgba(255, 255, 255, .18); }
+.home-gauge-fg { stroke: #FFB869; stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; }
+.home-gauge text { fill: #fff; font-size: 22px; font-weight: 800; }
+
+/* 置き場所の立体図（yard3d.js）。文字の右に広く敷き、写真は右上に小さく置く */
+@media (min-width: 761px) {
+  .home-hero { position: relative; min-height: 350px; }
+  .home-hero-text { position: relative; z-index: 2; flex: 0 0 270px; padding: 24px 0 24px 28px; pointer-events: none; }
+  .home-hero-text a { pointer-events: auto; }
+  .home-yard { position: absolute; inset: 0 0 34px 230px; opacity: 0; transition: opacity var(--tz-t-dialog) var(--tz-ease-out); }
+  .home-yard.on { opacity: 1; }
+  .home-yard canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+  .home-hero-photo { position: absolute; z-index: 1; top: 16px; right: 16px; width: 132px; min-height: 0; border-radius: 12px; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25), 0 10px 24px -8px rgba(0, 0, 0, .5); pointer-events: none; }
+  .home-yard-legend { position: absolute; z-index: 1; right: 20px; bottom: 12px; display: flex; gap: 16px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: #D5DFEE; pointer-events: none; }
+  .home-yard-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+  .home-yard.off, .home-yard.off + .home-yard-legend { display: none; }
+}
+.y3-soon { background: #FF5B4A; }
+.y3-out { background: #FFA646; }
+.y3-tip { position: absolute; z-index: 3; padding: 6px 12px; border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; white-space: nowrap; transform: translate(-50%, -100%); pointer-events: none; box-shadow: var(--shadow-up); }
+.y3-tip[hidden] { display: none; }
+.y3-tip b { margin-right: 8px; color: var(--accent); }
+.y3-tip small { color: var(--muted); }
+
+/* ---- 搬入と搬出の動き（ホーム） ---- */
+.flow-in { background: var(--accent); }
+.flow-out { background: var(--orange); }
+.flow-legend { display: flex; gap: 16px; margin-bottom: 12px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+.flow-legend i, .flow-tip i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
+.flow-unit { margin-left: auto; color: var(--muted); font-weight: 400; }
+.flow { display: flex; gap: 8px; }
+.flow-axis { display: flex; flex-direction: column; justify-content: space-between; height: 150px; margin: -8px 0; font-size: 11px; color: var(--muted); text-align: right; box-sizing: content-box; padding-bottom: 16px; line-height: 16px; }
+.flow-plot { flex: 1; min-width: 0; display: flex; background: linear-gradient(var(--line), var(--line)) 0 0 / 100% 1px no-repeat, linear-gradient(var(--line-soft), var(--line-soft)) 0 75px / 100% 1px no-repeat, linear-gradient(var(--line-strong), var(--line-strong)) 0 150px / 100% 1px no-repeat; }
+.flow-day { position: relative; flex: 1; min-width: 0; text-align: center; border-radius: 8px; }
+.flow-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 150px; }
+.flow-bars span { width: 32%; max-width: 16px; border-radius: 4px 4px 0 0; }
+.flow-date { display: block; margin-top: 6px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.flow-day.today .flow-date { color: var(--ink); font-weight: 800; }
+.flow-tip { position: absolute; left: 50%; bottom: calc(100% - 90px); z-index: 5; display: none; flex-direction: column; gap: 2px; padding: 8px 12px; border-radius: 10px; background: var(--nav); color: #fff; font-size: 12px; text-align: left; white-space: nowrap; transform: translateX(-50%); pointer-events: none; box-shadow: var(--shadow-up); }
+.flow-tip i { box-shadow: 0 0 0 1px rgba(255, 255, 255, .6); }
+.flow-day:last-child .flow-tip { left: auto; right: 0; transform: none; }
+.flow-day:first-child .flow-tip { left: 0; transform: none; }
+.flow-day:hover, .flow-day:focus-visible { background: rgba(30, 91, 184, .08); }
+.flow-day:hover .flow-tip, .flow-day:focus-visible .flow-tip { display: flex; }
+
+.team-row { display: grid; grid-template-columns: 4em 1fr auto; align-items: center; gap: 12px; }
+.team-row .progress > span { background: linear-gradient(90deg, #5E95E4, var(--accent)); }
+
+@media (max-width: 760px) {
+  .page-head h1 { font-size: 20px; }
+  /* 狭い幅では、立体図を「今日の状況」の文字の下に横幅いっぱいで置き、凡例はその下（文字と重ねない） */
+  .home-hero { display: block; }
+  .home-yard { position: relative; height: 240px; opacity: 0; transition: opacity var(--tz-t-dialog) var(--tz-ease-out); }
+  .home-yard.on { opacity: 1; }
+  .home-yard.off, .home-yard.off + .home-yard-legend { display: none; }
+  .home-yard canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+  .home-yard-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 4px 16px 14px; list-style: none; font-size: 12px; color: #D5DFEE; }
+  .home-yard-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; }
+  .home-hero-text h1 { font-size: 22px; }
+  .home-gauge svg { width: 68px; height: 68px; }
+  .tile { padding: 12px; }
+  .tile-value { font-size: 21px; }
+  .tile-ic { top: 10px; right: 10px; width: 28px; height: 28px; border-radius: 9px; }
+  .tile-ic ~ .tile-label { padding-right: 30px; }
+}
+
+/* 集計の状態は色と形の両方で示す。小さい画面では軽い SVG を使う。 */
+.tile-ic:has(canvas) { background:transparent; }
+.tile-ic:has(canvas) svg { display:none; }
+.tile-ic canvas { width:100%; height:100%; filter:drop-shadow(0 3px 2px #162f5524); }
+@media (min-width:480px) {
+  .tile-ic { width:54px; height:54px; top:5px; right:6px; }
+  .tile-ic ~ .tile-label { padding-right:44px; min-height:38px; }
+}
+/* 合計のうち、実際に期限を過ぎた件数を強調する */
+.page-home .tile.t-red:has(.tile-sub) .tile-value { color:var(--ink); }
+.page-home .tile.t-red .tile-sub { color:var(--red); font-weight:700; }

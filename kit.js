@@ -5,7 +5,7 @@
 //   UI.badge(text, tone)                      tone: gray | blue | green | amber | red | purple | teal
 //   UI.vehicleStatus(v) / workStatus(w) / invoiceBadge(inv)   状態の札
 //   UI.chassis(chassis)                       車体番号（下5桁を太字）
-//   UI.tile({ label, value, unit, tone, href, sub })   数字の札（ホームなど）
+//   UI.tile({ label, value, unit, tone, href, sub, icon, meter })   数字の札（icon=右上のアイコン、meter=0〜100の割合の棒）
 //   UI.tabs(list, active, name)               タブ。list = [[値, 表示, 件数?]]。押すと data-tab-<name>="値" のボタン
 //   UI.field(label, control, hint)            入力欄のまとまり
 //   UI.input({ name, value, type, placeholder, attrs })
@@ -26,6 +26,7 @@ window.UI = (() => {
     home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
     search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.3-4.3',
     car: 'M5 16h14M6 16l1.5-5h9L18 16M4 16v3h3v-2M20 16v3h-3v-2M7.5 11L9 7h6l1.5 4',
+    arrive: 'M4 15l2 4h12l2-4M12 3v10M8 9l4 4 4-4',
     truckIn: 'M3 7h11v9H3zM14 10h4l3 3v3h-7M7 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
     shipOut: 'M4 15l2 4h12l2-4M12 3v10M8 7l4-4 4 4',
     map: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14',
@@ -67,27 +68,27 @@ window.UI = (() => {
       <div class="card-body">${body}</div>
     </section>`;
 
-  const badge = (text, tone = 'gray') => `<span class="badge b-${tone}">${esc(text)}</span>`;
+  const badge = (text, tone = 'gray', symbol = '') => `<span class="badge b-${tone}">${symbol ? icon(symbol, 14) : ''}${esc(text)}</span>`;
 
   function vehicleStatus(v) {
-    if (v.kind === 'onsite' || v.status === 'onsite') return badge('出張', 'purple');
-    if (v.status === 'planned') return badge('入荷予定', 'blue');
-    if (v.status === 'out') return badge('搬出済', 'gray');
-    if (v.outPlannedDate) return badge(`搬出予定 ${YU.fmtDate(v.outPlannedDate)}`, 'teal');
-    return badge('在庫', 'green');
+    if (v.kind === 'onsite' || v.status === 'onsite') return badge('出張', 'purple', 'map');
+    if (v.status === 'planned') return badge('入荷予定', 'blue', 'arrive');
+    if (v.status === 'out') return badge('搬出済', 'gray', 'check');
+    if (v.outPlannedDate) return badge(`搬出予定 ${YU.fmtDate(v.outPlannedDate)}`, 'teal', 'shipOut');
+    return badge('在庫', 'green', 'car');
   }
   function workStatus(w) {
-    if (w.invoiceId) return badge('請求済', 'gray');
-    if (w.status === 'done') return badge('完了', 'green');
-    if (w.dueDate && w.dueDate < YU.TODAY) return badge('遅れ', 'red');
-    return badge('指示中', 'amber');
+    if (w.invoiceId) return badge('請求済', 'gray', 'bill');
+    if (w.status === 'done') return badge('完了', 'green', 'check');
+    if (w.dueDate && w.dueDate < YU.TODAY) return badge('遅れ', 'red', 'alert');
+    return badge('指示中', 'amber', 'clock');
   }
   function invoiceBadge(inv) {
     const st = YD.invoiceStatus(inv);
-    if (st.status === 'paid') return badge('入金済', 'green');
-    if (st.overdue) return badge('期限切れ', 'red');
-    if (st.status === 'partial') return badge('一部入金', 'amber');
-    return badge('未入金', 'blue');
+    if (st.status === 'paid') return badge('入金済', 'green', 'check');
+    if (st.overdue) return badge('期限切れ', 'red', 'alert');
+    if (st.status === 'partial') return badge('一部入金', 'amber', 'yen');
+    return badge('未入金', 'blue', 'clock');
   }
 
   function chassis(ch) {
@@ -97,8 +98,11 @@ window.UI = (() => {
     return `<span class="chassis">${esc(m[1])}<b>${esc(m[2])}</b></span>`;
   }
 
-  const tile = ({ label, value, unit = '', tone = '', href = '', sub = '' }) => {
-    const inner = `<span class="tile-label">${esc(label)}</span><span class="tile-value" data-tz-count>${value}<small>${esc(unit)}</small></span>${sub ? `<span class="tile-sub">${sub}</span>` : ''}`;
+  const tile = ({ label, value, unit = '', tone = '', href = '', sub = '', icon: ic = '', meter = null }) => {
+    if (meter === 100) { ic = 'check'; tone = 'green'; }
+    if (ic === 'truckIn') ic = 'arrive';
+    const bar = meter === null ? '' : `<span class="tile-meter" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, meter))}%"></span></span>`;
+    const inner = `${ic ? `<span class="tile-ic" aria-hidden="true" data-symbol="${ic}" data-tone="${tone}">${icon(ic, 22)}</span>` : ''}<span class="tile-label">${esc(label)}</span><span class="tile-value" data-tz-count>${value}<small>${esc(unit)}</small></span>${sub ? `<span class="tile-sub">${sub}</span>` : ''}${bar}`;
     return href ? `<a class="tile ${tone ? `t-${tone}` : ''}" href="${href}">${inner}</a>` : `<div class="tile ${tone ? `t-${tone}` : ''}">${inner}</div>`;
   };
 

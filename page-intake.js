@@ -356,9 +356,9 @@
       return `
         ${UI.head({ title: '搬入・入荷予定', sub: '入荷予定の車が着いたら搬入にします。予定にない車もここで受け付けます。' })}
         <div class="tiles vh-tiles">
-          ${YV.tile({ label: '今日の入荷予定（まだ着いていない）', value: planned, unit: '台', tone: 'blue' }, 'in-tile-planned')}
-          ${YV.tile({ label: '今日搬入した車', value: arrived, unit: '台', tone: 'teal' }, 'in-tile-arrived')}
-          ${YV.tile({ label: `${fmtDate(tomorrow)} の入荷予定`, value: nextN, unit: '台', tone: 'purple' }, 'in-tile-next')}
+          ${YV.tile({ label: '今日の入荷予定（まだ着いていない）', value: planned, unit: '台', tone: 'blue', icon: 'truckIn' }, 'in-tile-planned')}
+          ${YV.tile({ label: '今日搬入した車', value: arrived, unit: '台', tone: 'teal', icon: 'check' }, 'in-tile-arrived')}
+          ${YV.tile({ label: `${fmtDate(tomorrow)} の入荷予定`, value: nextN, unit: '台', tone: 'purple', icon: 'clock' }, 'in-tile-next')}
         </div>
         ${UI.tabs([['today', '今日の入荷予定', planned], ['walkin', '予定にない車を受け付ける'], ['import', '入荷予定を取り込む']], st.tab, 'in')}
         ${body}`;

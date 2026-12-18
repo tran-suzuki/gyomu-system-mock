@@ -147,9 +147,9 @@
       return `
         ${UI.head({ title: '搬出', sub: '港へ出す車を選んで、搬出日を入れます。陸送（港まで）の料金は料金表から自動で入ります。' })}
         <div class="tiles vh-tiles">
-          ${YV.tile({ label: '今日の搬出予定（まだ出していない）', value: planToday.length, unit: '台', tone: 'blue' }, 'so-tile-today')}
-          ${YV.tile({ label: `${fmtDate(d1)} の搬出予定`, value: planNext.length, unit: '台', tone: 'purple' }, 'so-tile-next')}
-          ${YV.tile({ label: '今日搬出した車', value: shipped.length, unit: '台', tone: 'teal' }, 'so-tile-done')}
+          ${YV.tile({ label: '今日の搬出予定（まだ出していない）', value: planToday.length, unit: '台', tone: 'blue', icon: 'shipOut' }, 'so-tile-today')}
+          ${YV.tile({ label: `${fmtDate(d1)} の搬出予定`, value: planNext.length, unit: '台', tone: 'purple', icon: 'clock' }, 'so-tile-next')}
+          ${YV.tile({ label: '今日搬出した車', value: shipped.length, unit: '台', tone: 'teal', icon: 'check' }, 'so-tile-done')}
         </div>
         <div class="vh-ship">
           <div class="stack">${left}</div>

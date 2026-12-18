@@ -10,6 +10,7 @@ App.page('home', {
     const outToday = s.vehicles.filter((v) => v.status === 'out' && v.outDate === TODAY).length;
     const outPlanned = stock.filter((v) => v.outPlannedDate && v.outPlannedDate <= TODAY).length;
     const rechecks = YD.recheckList();
+    const expired = rechecks.filter(x => x.info.daysLeft < 0).length;
     const soon = rechecks.filter((x) => x.info.daysLeft <= 7);
     const todo = s.works.filter((w) => w.status === 'todo' && !YD.attached(w));
     const late = todo.filter((w) => w.dueDate && w.dueDate < TODAY);
@@ -21,16 +22,43 @@ App.page('home', {
     const receivable = openInv.reduce((t, x) => t + x.st.balance, 0);
     const docMismatch = stock.filter((v) => v.docChassis && v.docChassis !== v.chassis);
 
+    const pct = (done, rest) => (done + rest ? Math.floor(done / (done + rest) * 100) : 0);
+    const room = s.areas.reduce((t, a) => t + a.rows * a.capacity, 0);
+    const atCapacity = room > 0 && stock.length >= room;
+    const full = room ? Math.round(stock.length / room * 100) : 0;
+
+    // 搬入と搬出の動き：今日までの10営業日。棒に指を乗せるか、Tab で選ぶと台数が出る
+    const days = [];
+    for (let d = TODAY; days.length < 10; d = YU.addDays(d, -1)) if (YU.isWorkday(d)) days.unshift(d);
+    const flow = days.map((d) => ({
+      d,
+      in: s.vehicles.filter((v) => v.kind !== 'onsite' && v.status !== 'planned' && v.inDate === d).length,
+      out: s.vehicles.filter((v) => v.status === 'out' && v.outDate === d).length,
+    }));
+    const top = Math.max(10, Math.ceil(Math.max(...flow.map((x) => Math.max(x.in, x.out))) / 10) * 10);
+    const flowChart = `
+      <div class="flow-legend"><span><i class="flow-in"></i>搬入</span><span><i class="flow-out"></i>搬出</span><span class="flow-unit">単位：台</span></div>
+      <div class="flow">
+        <div class="flow-axis" aria-hidden="true"><span>${top}</span><span>${top / 2}</span><span>0</span></div>
+        <div class="flow-plot" role="list" aria-label="日ごとの搬入と搬出の台数">
+          ${flow.map((x) => `<div class="flow-day ${x.d === TODAY ? 'today' : ''}" role="listitem" tabindex="0" aria-label="${fmtDate(x.d)} 搬入${x.in}台 搬出${x.out}台">
+            <div class="flow-bars"><span class="flow-in" style="height:${x.in / top * 100}%"></span><span class="flow-out" style="height:${x.out / top * 100}%"></span></div>
+            <span class="flow-date">${x.d === TODAY ? '今日' : `${Number(x.d.slice(5, 7))}/${Number(x.d.slice(8))}`}</span>
+            <span class="flow-tip" aria-hidden="true"><b>${fmtDate(x.d)}</b><span><i class="flow-in"></i>搬入 ${x.in}台</span><span><i class="flow-out"></i>搬出 ${x.out}台</span></span>
+          </div>`).join('')}
+        </div>
+      </div>`;
+
     // 札の数字に名前（data-key）を付ける。「最初の状態に戻す」などで数字が変わると、前の値から回って弾む
     const keyed = (html, i) => html.replace('class="tile-value" data-tz-count', `class="tile-value" data-tz-count data-key="home-tile-${i}" data-tz-pop`);
     const tiles = [
-      UI.tile({ label: '置いている車', value: YU.num(stock.length), unit: '台', tone: 'blue', href: '#/vehicles?status=in', sub: `置ける台数 ${YU.num(s.areas.reduce((t, a) => t + a.rows * a.capacity, 0))}台` }),
-      UI.tile({ label: '今日の搬入', value: `${arrivedToday}<small>/${arrivedToday + plannedToday}</small>`, unit: '台', tone: 'teal', href: '#/intake', sub: `あと ${plannedToday}台 入ってくる予定` }),
-      UI.tile({ label: '今日の搬出', value: `${outToday}<small>/${outToday + outPlanned}</small>`, unit: '台', tone: 'teal', href: '#/shipout', sub: `あと ${outPlanned}台 出す予定` }),
-      UI.tile({ label: '再検査の期限が7日以内', value: soon.length, unit: '台', tone: soon.length ? 'red' : 'green', href: '#/inspect', sub: soon.some((x) => x.info.daysLeft < 0) ? '期限を過ぎた車があります' : '期限の近い順に表示' }),
-      UI.tile({ label: '終わっていない作業', value: todo.length, unit: '件', tone: late.length ? 'amber' : 'green', href: '#/works', sub: late.length ? `予定日を過ぎたもの ${late.length}件` : `今日の予定 ${todayTodo.length}件` }),
-      UI.tile({ label: 'まだ請求していない金額', value: YU.num(unbilledSum), unit: '円', tone: 'purple', href: '#/billing', sub: `作業 ${unbilled.length}件（税抜）` }),
-      UI.tile({ label: '入金待ち', value: YU.num(receivable), unit: '円', tone: overdue.length ? 'red' : 'blue', href: '#/payments', sub: overdue.length ? `支払期限を過ぎたもの ${overdue.length}件` : `請求書 ${openInv.length}件` }),
+      UI.tile({ label: '置いている車', value: YU.num(stock.length), unit: '台', tone: atCapacity ? 'red' : 'blue', href: '#/vehicles?status=in', icon: atCapacity ? 'alert' : 'car', sub: `置ける台数 ${YU.num(room)}台` }),
+      UI.tile({ label: '今日の搬入', value: `${arrivedToday}<small>/${arrivedToday + plannedToday}</small>`, unit: '台', tone: 'teal', href: '#/intake', icon: 'truckIn', meter: pct(arrivedToday, plannedToday), sub: `あと ${plannedToday}台 入ってくる予定` }),
+      UI.tile({ label: '今日の搬出', value: `${outToday}<small>/${outToday + outPlanned}</small>`, unit: '台', tone: 'teal', href: '#/shipout', icon: 'shipOut', meter: pct(outToday, outPlanned), sub: `あと ${outPlanned}台 出す予定` }),
+      UI.tile({ label: '再検査の期限が7日以内', value: soon.length, unit: '台', tone: expired ? 'red' : soon.length ? 'amber' : 'green', href: '#/inspect?tab=wait', icon: expired ? 'alert' : soon.length ? 'clock' : 'check', sub: expired ? `うち期限超過 ${expired}台` : '期限超過なし' }),
+      UI.tile({ label: '終わっていない作業', value: todo.length, unit: '件', tone: late.length ? 'red' : todayTodo.length ? 'amber' : todo.length ? 'blue' : 'green', href: '#/works', icon: late.length ? 'alert' : todo.length ? 'clock' : 'check', sub: late.length ? `うち予定日超過 ${late.length}件` : `今日の予定 ${todayTodo.length}件` }),
+      UI.tile({ label: 'まだ請求していない金額', value: YU.num(unbilledSum), unit: '円', tone: unbilled.length ? 'purple' : 'green', href: '#/billing', icon: unbilled.length ? 'bill' : 'check', sub: `作業 ${unbilled.length}件（税抜）` }),
+      UI.tile({ label: '入金待ち', value: YU.num(receivable), unit: '円', tone: overdue.length ? 'red' : openInv.length ? 'blue' : 'green', href: '#/payments', icon: overdue.length ? 'alert' : openInv.length ? 'yen' : 'check', sub: overdue.length ? `支払期限超過 ${overdue.length}件` : `請求書 ${openInv.length}件` }),
     ].map(keyed).join('');
 
     const recheckRows = rechecks.slice(0, 6).map(({ vehicle: v, info }) => {
@@ -50,8 +78,9 @@ App.page('home', {
       const team = st ? st.team : '担当未定';
       byTeam[team] = (byTeam[team] || 0) + 1;
     });
+    const teamMax = Math.max(1, ...Object.values(byTeam));
     const teamRows = Object.entries(byTeam).sort((a, b) => b[1] - a[1]).map(([team, n]) => `
-      <li class="row-between"><span>${esc(team)}</span><span class="strong">${n}件</span></li>`).join('');
+      <li class="team-row"><span>${esc(team)}</span><span class="progress" aria-hidden="true"><span style="width:${n / teamMax * 100}%"></span></span><span class="strong">${n}件</span></li>`).join('');
 
     const custUnbilled = new Map();
     unbilled.forEach((w) => {
@@ -81,13 +110,26 @@ App.page('home', {
         <div class="home-hero-text">
           <h1>今日の状況</h1>
           <p class="home-hero-office">${esc(YD.state.company.office)}</p>
-          <p>${YU.fmtDateLong(TODAY)}（${YU.weekday(TODAY)}）現在。数字の札を押すと、一覧が開きます。</p>
+          <p>${YU.fmtDateLong(TODAY)}（${YU.weekday(TODAY)}）現在</p>
+          <a class="home-gauge" href="#/yard" aria-label="置き場所は${full}%埋まっています。配置を見る">
+            <svg viewBox="0 0 100 100" width="96" height="96" aria-hidden="true">
+              <circle cx="50" cy="50" r="42" class="home-gauge-bg"/>
+              <circle cx="50" cy="50" r="42" class="home-gauge-fg" pathLength="100" stroke-dasharray="${full} 100"/>
+              <text x="50" y="57" text-anchor="middle">${full}%</text>
+            </svg>
+            <span><b>置き場所</b>あと ${YU.num(Math.max(0, room - stock.length))}台 置けます</span>
+          </a>
         </div>
+        <div class="home-yard" data-yard3d></div>
+        <ul class="home-yard-legend">
+          <li><i class="y3-soon"></i>再検査の期限が7日以内</li><li><i class="y3-out"></i>今日出す予定</li><li>区画を押すと、その区画の車が開きます</li>
+        </ul>
       </section>
       ${alerts.length ? `<div class="stack" style="margin-bottom:16px">${alerts.join('')}</div>` : ''}
       <div class="tiles">${tiles}</div>
       <div class="grid g-side">
         <div class="stack">
+          ${UI.card({ title: '搬入と搬出の動き', sub: '今日までの10営業日。今日は、いままでに済んだ台数です', body: flowChart })}
           ${UI.card({
             title: '再検査の期限が近い車',
             sub: '検査で不合格になった車は、検査の種類ごとに決めた期限までに再検査が必要です',
@@ -114,4 +156,5 @@ App.page('home', {
         </div>
       </div>`;
   },
+  mount(root) { Yard3D.mount(root.querySelector('[data-yard3d]')); },
 });

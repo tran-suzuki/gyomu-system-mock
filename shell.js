@@ -140,6 +140,7 @@ window.App = (() => {
         main.dataset.view = `${current.name}/${current.id}`;
         document.body.dataset.page = current.name;
         if (def.mount) def.mount(main, current);
+        Symbols3D.mount(main);
       } catch (err) {
         ok = false;
         console.error('画面を表示できませんでした', current, err);
